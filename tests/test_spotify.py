@@ -150,6 +150,69 @@ def test_playlist_user_auth_failure_has_actionable_error(playlist_clients):
     assert isinstance(caught.value.__cause__, SpotifyException)
 
 
+def test_spotify_generated_playlist_404_explains_api_restriction_without_oauth(
+    playlist_clients,
+):
+    app, _, user_factory = playlist_clients
+    app.playlist.side_effect = SpotifyException(404, -1, "Resource not found")
+    with pytest.raises(
+        RuntimeError, match="Spotify's Web API blocks third-party access"
+    ) as caught:
+        get_spotify_tracks(
+            "https://open.spotify.com/playlist/37i9dQZEVXgLUhoobgtYSZ?si=10d6c1650bfc4687"
+        )
+    assert "Wrapped" in str(caught.value)
+    assert "copy the tracks into a new playlist" in str(caught.value)
+    assert isinstance(caught.value.__cause__, SpotifyException)
+    user_factory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_phrase"),
+    [
+        (403, "403 Forbidden"),
+        (404, "404 Not Found"),
+    ],
+)
+def test_playlist_user_auth_403_and_404_have_actionable_errors(
+    playlist_clients, status, expected_phrase
+):
+    app, user, user_factory = playlist_clients
+    app.playlist.side_effect = SpotifyException(status, -1, "Failed")
+    user.playlist.side_effect = SpotifyException(status, -1, "Failed")
+    with pytest.raises(RuntimeError, match=expected_phrase) as caught:
+        get_spotify_tracks("spotify:playlist:test")
+    assert isinstance(caught.value.__cause__, SpotifyException)
+    user_factory.assert_called_once()
+
+
+def test_spotipy_logger_silences_raw_http_error_stderr():
+    import logging
+
+    assert logging.getLogger("spotipy.client").getEffectiveLevel() >= logging.CRITICAL
+
+
+@pytest.mark.parametrize(
+    ("link", "method", "status", "expected_phrase"),
+    [
+        ("spotify:track:missing", "track", 404, "404 Not Found for this track"),
+        ("spotify:album:missing", "album", 404, "404 Not Found for this album"),
+        ("spotify:track:blocked", "track", 403, "403 Forbidden for this track"),
+        ("spotify:album:blocked", "album", 403, "403 Forbidden for this album"),
+    ],
+)
+def test_track_and_album_http_errors_have_actionable_messages(
+    monkeypatch, link, method, status, expected_phrase
+):
+    app = MagicMock()
+    getattr(app, method).side_effect = SpotifyException(status, -1, "Failed")
+    monkeypatch.setattr("src.config.load_config", lambda: {})
+    monkeypatch.setattr("src.spotify._get_spotify_app_client", lambda *_: app)
+    with pytest.raises(RuntimeError, match=expected_phrase) as caught:
+        get_spotify_tracks(link)
+    assert isinstance(caught.value.__cause__, SpotifyException)
+
+
 def test_empty_playlist(playlist_clients):
     app, _, user_factory = playlist_clients
     app.playlist_items.return_value = {"items": [], "next": None}
