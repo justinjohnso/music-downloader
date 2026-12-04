@@ -177,10 +177,23 @@ def extract_soundcloud_artist_title(
 def build_soundcloud_track_entry(track: dict[str, Any]) -> dict[str, Any]:
     """Build a queue/playlist track dict from a SoundCloud API track object."""
     artist, title, isrc = extract_soundcloud_artist_title(track)
+    pub = track.get("publisher_metadata") or {}
+    album = (pub.get("album_title") or "").strip() or "SoundCloud"
+    raw_ms = track.get("full_duration") or track.get("duration")
+    duration = (
+        int(raw_ms) // 1000
+        if isinstance(raw_ms, (int, float))
+        and not isinstance(raw_ms, bool)
+        and raw_ms > 0
+        else None
+    )
     return {
         "id": str(track["id"]),
         "artist": artist,
         "title": title,
+        "album": album,
+        "duration": duration,
+        "explicit": bool(pub.get("explicit", False)),
         "isrc": isrc,
         "soundcloud_track": track,
     }
