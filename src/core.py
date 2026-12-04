@@ -288,7 +288,19 @@ async def download_multiple_tracks(
         failed_downloads = 0
         duplicate_downloads = 0
         redownload_successful = 0
-        duplicate_tracks: List[Dict[str, str]] = []
+        duplicate_tracks: List[Dict[str, object]] = []
+        downloaded_paths: Dict[int, str] = {}
+
+        def _record_downloaded_path(position: int):
+            def _on_outcome(status: str, _message: str, path: Optional[str]) -> None:
+                if (
+                    status == "downloaded"
+                    and isinstance(path, str)
+                    and os.path.isfile(path)
+                ):
+                    downloaded_paths[position] = path
+
+            return _on_outcome
 
         total_tracks = len(tracks)
         print(f"Processing {total_tracks} tracks...")
@@ -299,6 +311,7 @@ async def download_multiple_tracks(
             dup_mode: Literal["prompt", "skip", "redownload"] = "skip",
             candidate_cb=None,
             selected: TrackCandidate | None = None,
+            outcome_cb=None,
         ) -> Tuple[Literal["downloaded", "duplicate_skipped", "failed"], Optional[str]]:
             dz_client = await _get_deezer_client()
             if dz_client is None:
@@ -334,6 +347,7 @@ async def download_multiple_tracks(
                 result_limit=result_limit,
                 selected_candidate=chosen_candidate,
                 candidate_callback=candidate_cb,
+                outcome_callback=outcome_cb,
             )
 
         # Process each track
@@ -345,6 +359,7 @@ async def download_multiple_tracks(
             print(f"\nProcessing track {i + 1}/{total_tracks}: {artist} - {title}")
 
             chosen = []
+            path_cb = _record_downloaded_path(i)
             if "soundcloud_track" in track:
                 from src.soundcloud import download_soundcloud_track
 
@@ -355,10 +370,13 @@ async def download_multiple_tracks(
                     db=db,
                     verbose=verbose,
                     duplicate_mode="skip",
-                    deezer_fallback=lambda item, cb=chosen.append: _download_via_deezer(
-                        item, dup_mode="skip", candidate_cb=cb
+                    deezer_fallback=lambda item, cb=chosen.append, ocb=path_cb: (
+                        _download_via_deezer(
+                            item, dup_mode="skip", candidate_cb=cb, outcome_cb=ocb
+                        )
                     ),
                     candidate_callback=chosen.append,
+                    outcome_callback=path_cb,
                 )
             else:
                 # Use the download function with shared client
@@ -366,6 +384,7 @@ async def download_multiple_tracks(
                     track,
                     dup_mode="skip",
                     candidate_cb=chosen.append,
+                    outcome_cb=path_cb,
                 )
 
             if status == "downloaded":
@@ -378,6 +397,7 @@ async def download_multiple_tracks(
                             "label": track_label,
                             "search_string": search_string,
                             "candidate": chosen[0],
+                            "position": i,
                         }
                     )
             else:
@@ -400,6 +420,7 @@ async def download_multiple_tracks(
             redownload_failed = 0
             for track in tracks_to_redownload:
                 cand = track["candidate"]
+                redownload_cb = _record_downloaded_path(track["position"])
                 if isinstance(cand, dict) and "soundcloud_track" in cand:
                     from src.soundcloud import download_soundcloud_track
 
@@ -410,12 +431,14 @@ async def download_multiple_tracks(
                         db=db,
                         verbose=verbose,
                         duplicate_mode="redownload",
+                        outcome_callback=redownload_cb,
                     )
                 else:
                     status, _ = await _download_via_deezer(
                         {"artist": "", "title": track["search_string"]},
                         dup_mode="redownload",
                         selected=cand,
+                        outcome_cb=redownload_cb,
                     )
                 if status == "downloaded":
                     redownload_successful += 1
@@ -429,28 +452,20 @@ async def download_multiple_tracks(
             )
 
         # Generate M3U playlist file for playlists
-        if (
-            is_playlist
-            and (successful_downloads + redownload_successful) > 0
-            and playlist_name
-        ):
-            download_folder = config.session.downloads.folder
-            # Sanitize playlist name for filename
-            safe_name = "".join(
-                c for c in playlist_name if c.isalnum() or c in (" ", "-", "_")
-            ).rstrip()
-            m3u_filename = f"{safe_name}.m3u"
-            m3u_path = os.path.join(download_folder, m3u_filename)
+        if is_playlist and downloaded_paths and playlist_name:
             try:
-                # List all .mp3 files in the download folder
-                mp3_files = [
-                    f for f in os.listdir(download_folder) if f.endswith(".mp3")
-                ]
-                mp3_files.sort()  # Sort for consistent order
-                with open(m3u_path, "w", encoding="utf-8") as f:
-                    for mp3 in mp3_files:
-                        f.write(f"{mp3}\n")
-                print(f"Generated M3U playlist '{playlist_name}' at: {m3u_path}")
+                from .playlists import write_playlist
+
+                m3u_path = write_playlist(
+                    config.session.downloads.folder,
+                    playlist_name,
+                    [
+                        downloaded_paths[position]
+                        for position in sorted(downloaded_paths)
+                    ],
+                )
+                if m3u_path is not None:
+                    print(f"Generated M3U playlist '{playlist_name}' at: {m3u_path}")
             except Exception as e:
                 print(f"Warning: Could not generate M3U playlist: {e}")
 
