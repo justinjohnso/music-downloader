@@ -14,7 +14,7 @@ CLI lookup order:
 2. `~/mdl-config.toml`.
 3. `./mdl-config.toml`.
 
-Each location contains `mdl-config.toml`. An unreadable/invalid candidate is skipped after a warning. GUI editing targets only the primary path; GUI downloads use the CLI's legacy-aware lookup.
+Each location contains `mdl-config.toml`. An unreadable/invalid candidate is skipped after a warning. The development GUI uses the same legacy-aware path lookup for editing and downloads.
 
 Standalone streamrip config paths are macOS `~/Library/Application Support/streamrip/config.toml`, Linux `~/.config/streamrip/config.toml`, and Windows `~/AppData/Roaming/streamrip/config.toml`.
 
@@ -59,7 +59,7 @@ Register `http://127.0.0.1:8888/callback` for user OAuth. Playlist scopes are `p
 
 | Key | Type / setup default | Effect in mdl |
 | --- | --- | --- |
-| `downloads_enabled` | Boolean; `true` | Persist downloaded Deezer IDs and check duplicates. False disables both retention and duplicate detection. |
+| `downloads_enabled` | Boolean; `true` | Persist downloaded Deezer and SoundCloud IDs and check duplicates. False disables both retention and duplicate detection. |
 | `downloads_path` | String; platform streamrip data directory plus `downloads.db` | Download-history SQLite file. Empty paths are filled by repair; `~` expands without relocating a populated path. |
 | `failed_downloads_enabled` | Boolean; `true` | Provide the engine's failed-item database. Does not mean every mdl error is recorded. |
 | `failed_downloads_path` | String; same data directory plus `failed_downloads.db` | Failed-item SQLite file. Same path repair rules. Mdl has no failed-download repair command. |
@@ -154,13 +154,13 @@ Entire section is inherited/inactive. Mdl does not provide Tidal download or OAu
 
 ## `[soundcloud]`
 
-Entire section is inherited/inactive. No SoundCloud input path is exposed by mdl.
+Used when resolving or downloading SoundCloud links. When `client_id` or `app_version` are blank or expired, the SoundCloud client automatically scrapes current public web tokens and caches them in memory for the session.
 
-| Key | Type / default | Upstream purpose |
+| Key | Type / default | Effect in mdl |
 | --- | --- | --- |
-| `quality` | Integer; `0` | Upstream stream quality. |
-| `client_id` | String; `""` | Upstream app identifier. |
-| `app_version` | String; `""` | Upstream app version identifier. |
+| `quality` | Integer; `0` | Stream quality selector passed to the SoundCloud session; mdl selects the highest unencrypted full-length transcoding (`aac_160k` / `hq` first, then MP3/MP4) and encodes to 320kbps MP3 via FFmpeg. |
+| `client_id` | String; `""` | Optional SoundCloud web client ID; auto-populated in memory when blank or invalid. |
+| `app_version` | String; `""` | Optional SoundCloud web app version; auto-populated in memory when blank or invalid. |
 
 ## `[youtube]`
 
@@ -209,6 +209,6 @@ Setup validates ARL but offers an explicit continue-anyway choice after failure.
 
 CLI credential/config writers use private same-directory temp files and atomic replacement. Each file is atomic, not the pair: recovery is attempted after a second-write failure, but a crash can leave different ARLs. POSIX files use mode 600; Windows access control is managed by the OS, not POSIX modes.
 
-The current GUI editor does not use the secure writer, can overwrite external edits, displays secrets, and writes list values as strings. Edit TOML directly for arrays and complex values. Do not treat GUI save as a schema validator.
+The development GUI masks secret fields, parses arrays as TOML, and saves only edited fields against the latest disk document using the secure writer. Unknown keys, comments, and unrelated external edits remain intact. It is not a complete schema validator. Published `0.1.0` retains the older editor limitations.
 
 All source descriptions come from the pinned schema, mdl mapping/dispatch, and the actual engine consumers. Upstream template comments can describe paths or flags that mdl does not expose.

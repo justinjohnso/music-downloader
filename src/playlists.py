@@ -10,7 +10,7 @@ def write_playlist(
     folder: str | Path, name: str, paths: list[str | Path]
 ) -> Path | None:
     """Write only actual downloaded files in the supplied source order."""
-    root = Path(folder)
+    root = Path(folder).expanduser()
     entries = [Path(path) for path in paths if Path(path).is_file()]
     if not entries:
         return None

@@ -472,9 +472,9 @@ def _apply_to_session(session, config_data: dict) -> None:
 
     if "soundcloud" in config_data:
         soundcloud = config_data["soundcloud"]
-        if soundcloud.get("client_id") is not None:
+        if soundcloud.get("client_id"):
             session.soundcloud.client_id = soundcloud["client_id"]
-        if soundcloud.get("app_version") is not None:
+        if soundcloud.get("app_version"):
             session.soundcloud.app_version = soundcloud["app_version"]
         if soundcloud.get("quality") is not None:
             session.soundcloud.quality = soundcloud["quality"]
@@ -702,6 +702,7 @@ def set_arl(arl: str | None = None, *, verbose: bool = False) -> None:
                 "[cyan]Paste your Deezer ARL[/cyan]",
                 default=default_arl,
                 password=True,
+                show_default=False,
             ).strip()
             if not arl:
                 console.print("[red]ARL is required.[/red]")
@@ -1093,6 +1094,7 @@ def run_setup_wizard() -> None:
                 "[cyan]Paste your Deezer ARL[/cyan]",
                 default=default_arl,
                 password=True,
+                show_default=False,
             ).strip()
             if not arl:
                 console.print("[red]ARL is required.[/red]")
@@ -1147,6 +1149,7 @@ def run_setup_wizard() -> None:
                 "[cyan]Spotify Client Secret[/cyan]",
                 default=spotify_secret,
                 password=True,
+                show_default=False,
             ).strip()
 
         # 5. Advanced options
@@ -1214,6 +1217,7 @@ def run_setup_wizard() -> None:
                     "[cyan]Qobuz password or token (blank=skip)[/cyan]",
                     default="",
                     password=True,
+                    show_default=False,
                 ).strip()
                 if qobuz_pass:
                     advanced.setdefault("qobuz", {})["password_or_token"] = qobuz_pass
