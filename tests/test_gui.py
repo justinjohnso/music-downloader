@@ -267,3 +267,39 @@ def test_gui_soundcloud_search_queue_and_batch_retry(window, monkeypatch):
     dl_worker = Worker("download", sc_url, engine_config_path="/custom/engine.toml")
     assert asyncio.run(dl_worker.execute()) is True
     assert expand_mock.call_args.kwargs["config_path"] == "/custom/engine.toml"
+
+
+def test_gui_studio_layout_tokens_columns_and_collapsible_sections(window):
+    from PyQt6.QtWidgets import QHeaderView
+    from src.gui import APP_STYLESHEET, TOKENS
+
+    widget, _ = window
+    assert TOKENS["bg_surface_alt"] in APP_STYLESHEET
+    assert "alternate-background-color" in APP_STYLESHEET
+    assert (
+        widget.results.header().sectionResizeMode(0) == QHeaderView.ResizeMode.Stretch
+    )
+    assert (
+        widget.queue_table.horizontalHeader().sectionResizeMode(0)
+        == QHeaderView.ResizeMode.Stretch
+    )
+
+    # Secondary streamrip sections start collapsed but stay bound in config_widgets.
+    assert widget.other_sections_toggle is not None
+    assert widget.other_sections_container is not None
+    assert widget.other_sections_container.isHidden() is True
+    assert ("metadata", "exclude") in widget.config_widgets
+    widget.other_sections_toggle.setChecked(True)
+    assert widget.other_sections_container.isHidden() is False
+
+    # Queue summary tracks status transitions.
+    assert widget.queue_summary.text() == "0 queued items"
+    widget.show_candidates([candidate("1"), candidate("2")])
+    widget.results.topLevelItem(0).setSelected(True)
+    widget.queue_selected()
+    assert "2 queued items" in widget.queue_summary.text()
+    assert "2 pending" in widget.queue_summary.text()
+    widget.active_row = 0
+    widget.record_outcome({"status": "downloaded", "query": "first"})
+    assert "1 downloaded" in widget.queue_summary.text()
+    assert "1 pending" in widget.queue_summary.text()

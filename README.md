@@ -102,6 +102,8 @@ CLI config writes use private temporary files and atomic replacement. On POSIX, 
 The development GUI groups search results by artist/album and supports a sequential queue with retries, rematching, cancellation, and distinct downloaded/skipped/failed outcomes. Choose an engine config, import batch queries, or export JSON results from the interface. CLI batch/retry/JSON commands and GUI queues use the same workflow.
 The config editor masks credentials, preserves arrays/comments, and saves only changed fields against the latest file using private atomic writes. A native setup dialog validates ARL before saving; CLI setup remains available for advanced options. These GUI improvements are not in published `0.1.0`.
 
+**GUI Visual Source of Truth:** [Music Downloader — Desktop GUI (Figma)](https://www.figma.com/design/QqitVF3gDUDHr2PapvKgPT/Music-Downloader-%E2%80%94-Desktop-GUI) (`Cover` `0:1` / `1:45`, `Foundations / Tokens` `1:2` / `3:2`, `Components` `1:3` / `3:108`, `Current / Ready for Dev` `1:4` — Download `2:2`, Queue `3:161`, Config `3:250`), mirrored in [`DESIGN.md`](DESIGN.md). Keep Figma, `DESIGN.md`, and `src/gui.py` in sync for visual changes.
+
 ### Auto-repair
 
 Download commands, database sync, and bare `mdl` repair missing schema keys after finding a config. Setup runs repair after saving. Help, GUI entrypoints, and ARL refresh do not perform this repair.
