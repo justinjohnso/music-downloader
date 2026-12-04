@@ -7,32 +7,38 @@ from pathlib import Path
 from typing import Any
 
 import tomlkit
-from PyQt6.QtCore import QThread, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, QThread, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
-    QWidget,
-    QVBoxLayout,
+    QCheckBox,
+    QDialog,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QGridLayout,
+    QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
-    QCheckBox,
+    QMessageBox,
+    QProgressBar,
+    QProxyStyle,
     QPushButton,
-    QTabWidget,
-    QSpinBox,
-    QTextEdit,
     QScrollArea,
-    QGroupBox,
-    QFormLayout,
-    QTreeWidget,
-    QTreeWidgetItem,
+    QSpinBox,
+    QSplitter,
+    QStyle,
     QTableWidget,
     QTableWidgetItem,
-    QProgressBar,
-    QSplitter,
-    QAbstractItemView,
-    QFileDialog,
-    QDialog,
-    QMessageBox,
+    QTabWidget,
+    QTextEdit,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .config import (
@@ -46,6 +52,428 @@ from .workflow import run_queue
 from .search import search_track_candidates, format_track_candidate
 from .soundcloud import is_soundcloud_link, get_soundcloud_tracks_Async
 from .spotify import is_spotify_link, get_spotify_tracks
+
+# Mirrored 1:1 from Figma "MDL Tokens" (file QqitVF3gDUDHr2PapvKgPT) and DESIGN.md.
+TOKENS = {
+    "bg_canvas": "#0F1115",
+    "bg_surface": "#161920",
+    "bg_surface_alt": "#1C2029",
+    "bg_surface_hover": "#232834",
+    "bg_input": "#12151B",
+    "bg_selected": "#19323C",
+    "border_subtle": "#262B36",
+    "border_strong": "#5D687E",
+    "border_focus": "#22D3EE",
+    "text_primary": "#F3F5F8",
+    "text_secondary": "#A6B0C0",
+    "text_muted": "#8C96A8",
+    "text_on_accent": "#081014",
+    "accent_primary": "#22D3EE",
+    "accent_hover": "#38BDF8",
+    "accent_pressed": "#0891B2",
+    "success_bg": "#132A22",
+    "success_fg": "#4ADE80",
+    "warning_bg": "#2D2414",
+    "warning_fg": "#FBBF24",
+    "danger_bg": "#2E161B",
+    "danger_fg": "#F87171",
+    "info_bg": "#152536",
+    "info_fg": "#60A5FA",
+}
+
+CORE_CONFIG_SECTIONS = (
+    "deezer",
+    "soundcloud",
+    "downloads",
+    "spotify",
+    "conversion",
+    "database",
+)
+
+STATUS_COLORS = {
+    "downloaded": TOKENS["success_fg"],
+    "running": TOKENS["info_fg"],
+    "pending": TOKENS["warning_fg"],
+    "skipped": TOKENS["text_secondary"],
+    "failed": TOKENS["danger_fg"],
+    "cancelled": TOKENS["danger_fg"],
+}
+
+APP_STYLESHEET = f"""
+QWidget {{
+    background-color: {TOKENS["bg_canvas"]};
+    color: {TOKENS["text_primary"]};
+    font-family: "Inter", "Segoe UI", "SF Pro Text", "Noto Sans", sans-serif;
+    font-size: 13px;
+}}
+QDialog {{
+    background-color: {TOKENS["bg_canvas"]};
+}}
+QFrame#headerBar {{
+    background-color: {TOKENS["bg_surface"]};
+    border-bottom: 1px solid {TOKENS["border_subtle"]};
+}}
+QFrame#headerBar QLabel {{
+    background: transparent;
+}}
+QLabel#appTitle {{
+    font-size: 16px;
+    font-weight: 600;
+    color: {TOKENS["text_primary"]};
+}}
+QLabel#versionBadge {{
+    background-color: {TOKENS["bg_surface_alt"]};
+    color: {TOKENS["text_secondary"]};
+    border: 1px solid {TOKENS["border_subtle"]};
+    border-radius: 10px;
+    padding: 2px 8px;
+    font-family: "JetBrains Mono", "SF Mono", "DejaVu Sans Mono", monospace;
+    font-size: 11px;
+}}
+QFrame#engineChip {{
+    background-color: {TOKENS["bg_input"]};
+    border: 1px solid {TOKENS["border_subtle"]};
+    border-radius: 6px;
+}}
+QLabel#engineLabel {{
+    background: transparent;
+    color: {TOKENS["text_secondary"]};
+    font-family: "JetBrains Mono", "SF Mono", "DejaVu Sans Mono", monospace;
+    font-size: 11px;
+}}
+QLabel#sectionEyebrow {{
+    background: transparent;
+    color: {TOKENS["text_muted"]};
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+}}
+QLabel#mutedCaption {{
+    background: transparent;
+    color: {TOKENS["text_muted"]};
+    font-size: 12px;
+}}
+QLabel#monoPath {{
+    background: transparent;
+    color: {TOKENS["text_secondary"]};
+    font-family: "JetBrains Mono", "SF Mono", "DejaVu Sans Mono", monospace;
+    font-size: 12px;
+}}
+QLabel#configStatus {{
+    background: transparent;
+    color: {TOKENS["success_fg"]};
+    font-size: 12px;
+}}
+QLabel#configStatus[error="true"] {{
+    color: {TOKENS["danger_fg"]};
+}}
+QTabWidget::pane {{
+    border: none;
+    border-top: 1px solid {TOKENS["border_subtle"]};
+    background-color: {TOKENS["bg_canvas"]};
+}}
+QTabBar {{
+    background-color: {TOKENS["bg_canvas"]};
+}}
+QTabBar::tab {{
+    background: transparent;
+    color: {TOKENS["text_muted"]};
+    padding: 10px 18px;
+    margin-right: 4px;
+    font-size: 13px;
+    font-weight: 500;
+    border: none;
+    border-bottom: 2px solid transparent;
+}}
+QTabBar::tab:hover {{
+    color: {TOKENS["text_primary"]};
+}}
+QTabBar::tab:selected {{
+    color: {TOKENS["text_primary"]};
+    font-weight: 600;
+    border-bottom: 2px solid {TOKENS["accent_primary"]};
+}}
+QLineEdit, QSpinBox {{
+    background-color: {TOKENS["bg_input"]};
+    color: {TOKENS["text_primary"]};
+    border: 1px solid {TOKENS["border_strong"]};
+    border-radius: 6px;
+    padding: 6px 10px;
+    selection-background-color: {TOKENS["bg_selected"]};
+    selection-color: {TOKENS["text_primary"]};
+}}
+QLineEdit:focus, QSpinBox:focus {{
+    border: 1px solid {TOKENS["border_focus"]};
+}}
+QSpinBox {{
+    font-family: "JetBrains Mono", "SF Mono", "DejaVu Sans Mono", monospace;
+    font-size: 12px;
+}}
+QPushButton {{
+    background-color: {TOKENS["bg_surface_hover"]};
+    color: {TOKENS["text_primary"]};
+    border: 1px solid {TOKENS["border_strong"]};
+    border-radius: 6px;
+    padding: 7px 14px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+QPushButton:hover {{
+    background-color: {TOKENS["bg_surface_alt"]};
+    border-color: {TOKENS["text_secondary"]};
+}}
+QPushButton:focus {{
+    border: 1px solid {TOKENS["border_focus"]};
+}}
+QPushButton:disabled {{
+    background-color: {TOKENS["bg_surface"]};
+    color: {TOKENS["text_muted"]};
+    border-color: {TOKENS["border_subtle"]};
+}}
+QPushButton[variant="primary"] {{
+    background-color: {TOKENS["accent_primary"]};
+    color: {TOKENS["text_on_accent"]};
+    border: 1px solid {TOKENS["accent_primary"]};
+    font-weight: 600;
+}}
+QPushButton[variant="primary"]:hover {{
+    background-color: {TOKENS["accent_hover"]};
+    border-color: {TOKENS["accent_hover"]};
+}}
+QPushButton[variant="primary"]:pressed {{
+    background-color: {TOKENS["accent_pressed"]};
+    border-color: {TOKENS["accent_pressed"]};
+    color: {TOKENS["text_on_accent"]};
+}}
+QPushButton[variant="primary"]:disabled {{
+    background-color: {TOKENS["bg_surface_alt"]};
+    color: {TOKENS["text_muted"]};
+    border-color: {TOKENS["border_subtle"]};
+}}
+QPushButton[variant="destructive"] {{
+    background-color: {TOKENS["danger_bg"]};
+    color: {TOKENS["danger_fg"]};
+    border: 1px solid {TOKENS["danger_fg"]};
+}}
+QPushButton[variant="destructive"]:hover {{
+    background-color: #3D1C22;
+}}
+QPushButton[variant="ghost"] {{
+    background-color: {TOKENS["bg_surface"]};
+    color: {TOKENS["text_secondary"]};
+    border: 1px solid {TOKENS["border_subtle"]};
+    padding: 5px 10px;
+}}
+QPushButton[variant="ghost"]:hover {{
+    background-color: {TOKENS["bg_surface_hover"]};
+    color: {TOKENS["text_primary"]};
+}}
+QPushButton#collapseToggle {{
+    background-color: {TOKENS["bg_surface"]};
+    color: {TOKENS["text_secondary"]};
+    border: 1px solid {TOKENS["border_subtle"]};
+    border-radius: 8px;
+    padding: 10px 14px;
+    text-align: left;
+    font-size: 13px;
+    font-weight: 500;
+}}
+QPushButton#collapseToggle:hover {{
+    background-color: {TOKENS["bg_surface_hover"]};
+    color: {TOKENS["text_primary"]};
+}}
+QCheckBox {{
+    background: transparent;
+    color: {TOKENS["text_secondary"]};
+    spacing: 8px;
+    font-size: 12px;
+}}
+QCheckBox:checked {{
+    color: {TOKENS["text_primary"]};
+}}
+QTreeWidget, QTableWidget {{
+    background-color: {TOKENS["bg_surface"]};
+    alternate-background-color: {TOKENS["bg_surface_alt"]};
+    color: {TOKENS["text_primary"]};
+    border: 1px solid {TOKENS["border_subtle"]};
+    border-radius: 8px;
+    gridline-color: {TOKENS["border_subtle"]};
+    outline: none;
+}}
+QTreeWidget::item, QTableWidget::item {{
+    padding: 5px 8px;
+}}
+QTreeWidget::item:hover, QTableWidget::item:hover,
+QTreeWidget::branch:hover {{
+    background-color: {TOKENS["bg_surface_hover"]};
+}}
+QTreeWidget::item:selected, QTableWidget::item:selected,
+QTreeWidget::branch:selected {{
+    background-color: {TOKENS["bg_selected"]};
+}}
+QTreeWidget:focus, QTableWidget:focus {{
+    border: 1px solid {TOKENS["border_focus"]};
+}}
+QHeaderView::section {{
+    background-color: {TOKENS["bg_input"]};
+    color: {TOKENS["text_muted"]};
+    border: none;
+    border-bottom: 1px solid {TOKENS["border_subtle"]};
+    padding: 7px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}}
+QTableCornerButton::section {{
+    background-color: {TOKENS["bg_input"]};
+    border: none;
+}}
+QFrame#logDrawer {{
+    background-color: {TOKENS["bg_input"]};
+    border: 1px solid {TOKENS["border_subtle"]};
+    border-radius: 8px;
+}}
+QTextEdit#activityLog {{
+    background-color: {TOKENS["bg_input"]};
+    color: {TOKENS["text_secondary"]};
+    border: none;
+    font-family: "JetBrains Mono", "SF Mono", "DejaVu Sans Mono", monospace;
+    font-size: 12px;
+    padding: 4px 8px;
+}}
+QFrame#queueSummaryBar {{
+    background-color: {TOKENS["bg_surface"]};
+    border: 1px solid {TOKENS["border_subtle"]};
+    border-radius: 8px;
+}}
+QFrame#queueSummaryBar QLabel {{
+    background: transparent;
+    color: {TOKENS["text_secondary"]};
+    font-family: "JetBrains Mono", "SF Mono", "DejaVu Sans Mono", monospace;
+    font-size: 11px;
+}}
+QProgressBar {{
+    background-color: {TOKENS["bg_input"]};
+    border: 1px solid {TOKENS["border_subtle"]};
+    border-radius: 4px;
+    margin: 14px 12px;
+    min-height: 8px;
+    max-height: 8px;
+}}
+QProgressBar::chunk {{
+    background-color: {TOKENS["accent_primary"]};
+    border-radius: 4px;
+}}
+QGroupBox {{
+    background-color: {TOKENS["bg_surface"]};
+    border: 1px solid {TOKENS["border_subtle"]};
+    border-radius: 8px;
+    margin-top: 22px;
+    padding: 14px 14px 12px 14px;
+    font-weight: 600;
+    font-size: 12px;
+    color: {TOKENS["text_primary"]};
+}}
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 12px;
+    padding: 0 6px;
+    color: {TOKENS["accent_primary"]};
+    background-color: {TOKENS["bg_canvas"]};
+}}
+QGroupBox QLabel {{
+    background: transparent;
+    color: {TOKENS["text_secondary"]};
+    font-weight: 400;
+}}
+QScrollArea {{
+    border: none;
+    background-color: {TOKENS["bg_canvas"]};
+}}
+QScrollBar:vertical {{
+    background-color: {TOKENS["bg_canvas"]};
+    width: 10px;
+    margin: 0;
+}}
+QScrollBar::handle:vertical {{
+    background-color: {TOKENS["border_subtle"]};
+    border-radius: 5px;
+    min-height: 28px;
+}}
+QScrollBar::handle:vertical:hover {{
+    background-color: {TOKENS["border_strong"]};
+}}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+    background: none;
+    height: 0;
+}}
+QSplitter::handle {{
+    background-color: transparent;
+    height: 8px;
+}}
+"""
+
+
+class DarkCheckStyle(QProxyStyle):
+    """Draw a high-contrast dark checkbox box and crisp checkmark across platforms."""
+
+    def drawPrimitive(self, element, option, painter, widget=None) -> None:
+        if element == QStyle.PrimitiveElement.PE_IndicatorCheckBox:
+            rect = QRectF(option.rect).adjusted(1.5, 1.5, -1.5, -1.5)
+            side = min(rect.width(), rect.height(), 15.0)
+            box = QRectF(
+                rect.center().x() - side / 2,
+                rect.center().y() - side / 2,
+                side,
+                side,
+            )
+            checked = bool(option.state & QStyle.StateFlag.State_On)
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            if checked:
+                painter.setBrush(QColor(TOKENS["accent_primary"]))
+                painter.setPen(QPen(QColor(TOKENS["accent_primary"]), 1.2))
+                painter.drawRoundedRect(box, 3.5, 3.5)
+                pen = QPen(QColor(TOKENS["text_on_accent"]), 2.0)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                painter.setPen(pen)
+                p1 = QPointF(box.left() + side * 0.24, box.top() + side * 0.52)
+                p2 = QPointF(box.left() + side * 0.44, box.top() + side * 0.72)
+                p3 = QPointF(box.left() + side * 0.78, box.top() + side * 0.30)
+                painter.drawPolyline([p1, p2, p3])
+            else:
+                painter.setBrush(QColor(TOKENS["bg_input"]))
+                painter.setPen(QPen(QColor(TOKENS["border_strong"]), 1.2))
+                painter.drawRoundedRect(box, 3.5, 3.5)
+            painter.restore()
+            return
+        super().drawPrimitive(element, option, painter, widget)
+
+
+class AudioMark(QWidget):
+    """Compact geometric audio-bar icon matching the Figma header mark."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(26, 26)
+
+    def paintEvent(self, event: Any) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(QColor(TOKENS["bg_selected"]))
+        painter.setPen(QPen(QColor(TOKENS["accent_primary"]), 1.0))
+        painter.drawRoundedRect(QRectF(0.5, 0.5, 25.0, 25.0), 6.0, 6.0)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(TOKENS["accent_primary"]))
+        for x, h in ((6.0, 7.0), (11.5, 13.0), (17.0, 10.0)):
+            painter.drawRoundedRect(QRectF(x, 20.5 - h, 3.0, h), 1.5, 1.5)
+
+
+def _set_variant(button: QPushButton, variant: str) -> QPushButton:
+    button.setProperty("variant", variant)
+    return button
 
 
 class SignalWriter:
@@ -212,7 +640,9 @@ class MainWindow(QWidget):
     def __init__(self, config_path: Path | None = None) -> None:
         super().__init__()
         self.setWindowTitle("Music Downloader")
-        self.resize(1000, 720)
+        self.resize(1040, 740)
+        self.setMinimumSize(860, 620)
+        self._check_style = DarkCheckStyle()
         self.worker = None
         self.queue_items = []
         self.queue_running = False
@@ -222,95 +652,218 @@ class MainWindow(QWidget):
         _, detected = load_config_with_path()
         self.config_path = Path(config_path or detected or _get_mdl_config_path())
         self.engine_config_path = None
-        self.setStyleSheet(
-            "QWidget { background: #002b36; color: #eee8d5; font-size: 13px; } QLineEdit,QTextEdit,QTreeWidget,QTableWidget,QSpinBox { background: #073642; padding: 6px; } QPushButton { background: #2aa198; color: #002b36; padding: 8px 14px; border-radius: 4px; } QPushButton:disabled { background: #586e75; } QGroupBox { border: 1px solid #586e75; margin-top: 18px; padding: 12px; } QTreeWidget::item:selected { background: #268bd2; } "
-        )
-        layout = QVBoxLayout(self)
-        from importlib.metadata import version, PackageNotFoundError
+
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        from importlib.metadata import PackageNotFoundError, version
 
         try:
             release_version = version("music-downloader")
         except PackageNotFoundError:
             release_version = "development"
-        heading = QLabel(f"MUSIC DOWNLOADER  {release_version}")
-        layout.addWidget(heading)
-        engine_picker = QPushButton("Choose engine config")
+        version_text = (
+            f"v{release_version}"
+            if release_version and release_version[0].isdigit()
+            else release_version
+        )
+
+        # Slim top header bar (52px)
+        header = QFrame()
+        header.setObjectName("headerBar")
+        header.setFixedHeight(52)
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(20, 0, 20, 0)
+        header_layout.setSpacing(10)
+        header_layout.addWidget(AudioMark(header))
+        title_label = QLabel("Music Downloader")
+        title_label.setObjectName("appTitle")
+        header_layout.addWidget(title_label)
+        version_badge = QLabel(version_text)
+        version_badge.setObjectName("versionBadge")
+        version_badge.setFixedHeight(22)
+        header_layout.addWidget(version_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        header_layout.addStretch(1)
+
+        engine_chip = QFrame()
+        engine_chip.setObjectName("engineChip")
+        engine_chip.setFixedHeight(34)
+        chip_layout = QHBoxLayout(engine_chip)
+        chip_layout.setContentsMargins(10, 3, 5, 3)
+        chip_layout.setSpacing(8)
+        self.engine_label = QLabel("Engine: Default")
+        self.engine_label.setObjectName("engineLabel")
+        self.engine_label.setMaximumWidth(280)
+        self.engine_label.setToolTip("Using default streamrip configuration")
+        chip_layout.addWidget(self.engine_label)
+        engine_picker = _set_variant(QPushButton("Change…"), "ghost")
+        engine_picker.setFixedHeight(26)
         engine_picker.clicked.connect(self.choose_engine_config)
-        layout.addWidget(engine_picker)
-        self.engine_label = QLabel("Default engine config")
-        layout.addWidget(self.engine_label)
+        chip_layout.addWidget(engine_picker)
+        header_layout.addWidget(engine_chip, 0, Qt.AlignmentFlag.AlignVCenter)
+        root_layout.addWidget(header)
+
         self.tabs = QTabWidget()
-        layout.addWidget(self.tabs)
+        self.tabs.setDocumentMode(True)
+        root_layout.addWidget(self.tabs, 1)
+
+        # Tab 1: Download
         download = QWidget()
         controls = QVBoxLayout(download)
+        controls.setContentsMargins(20, 16, 20, 16)
+        controls.setSpacing(12)
+
+        search_row = QHBoxLayout()
+        search_row.setSpacing(8)
         self.query = QLineEdit()
         self.query.setPlaceholderText(
-            "Artist / track, Spotify link, or SoundCloud link"
+            "Search artist or track, or paste a Spotify / SoundCloud link…"
         )
-        controls.addWidget(self.query)
-        buttons = QHBoxLayout()
-        self.search_button = QPushButton("Search")
-        self.download_button = QPushButton("Download")
-        self.queue_button = QPushButton("Queue selected")
-        self.cancel_button = QPushButton("Cancel")
-        self.verbose = QCheckBox("Verbose output")
+        self.query.setFixedHeight(38)
+        search_row.addWidget(self.query, 1)
+        self.search_button = _set_variant(QPushButton("Search"), "primary")
+        self.search_button.setFixedHeight(38)
+        search_row.addWidget(self.search_button)
+        self.download_button = _set_variant(QPushButton("Download"), "secondary")
+        self.download_button.setFixedHeight(38)
+        search_row.addWidget(self.download_button)
+        controls.addLayout(search_row)
+
+        options_row = QHBoxLayout()
+        options_row.setSpacing(8)
+        self.queue_button = _set_variant(QPushButton("Queue selected"), "secondary")
+        self.cancel_button = _set_variant(QPushButton("Cancel"), "destructive")
+        options_row.addWidget(self.queue_button)
+        options_row.addWidget(self.cancel_button)
+        options_row.addStretch(1)
+
+        limit_label = QLabel("Limit")
+        limit_label.setObjectName("mutedCaption")
+        options_row.addWidget(limit_label)
         self.limit = QSpinBox()
         self.limit.setRange(1, 200)
         self.limit.setValue(10)
+        self.limit.setFixedWidth(68)
+        options_row.addWidget(self.limit)
+
+        retries_label = QLabel("Retries")
+        retries_label.setObjectName("mutedCaption")
+        options_row.addWidget(retries_label)
         self.retries = QSpinBox()
         self.retries.setRange(0, 10)
-        self.retries.setPrefix("Retries: ")
-        for widget in (
-            self.search_button,
-            self.download_button,
-            self.queue_button,
-            self.cancel_button,
-            self.verbose,
-            self.limit,
-            self.retries,
-        ):
-            buttons.addWidget(widget)
-        controls.addLayout(buttons)
+        self.retries.setValue(0)
+        self.retries.setFixedWidth(62)
+        options_row.addWidget(self.retries)
+
+        self.verbose = self._make_checkbox("Verbose")
+        options_row.addWidget(self.verbose)
+        self.show_log = self._make_checkbox("Activity log", checked=True)
+        options_row.addWidget(self.show_log)
+        controls.addLayout(options_row)
+
         self.results = QTreeWidget()
-        self.results.setHeaderLabels(["Artist / album / track", "Duration", "Explicit"])
+        self.results.setHeaderLabels(["ARTIST / ALBUM / TRACK", "DURATION", "EXPLICIT"])
         self.results.setAlternatingRowColors(True)
         self.results.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
+        self.results.setUniformRowHeights(True)
+        tree_header = self.results.header()
+        tree_header.setStretchLastSection(False)
+        tree_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        tree_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        tree_header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        self.results.setColumnWidth(1, 88)
+        self.results.setColumnWidth(2, 76)
+
+        self.log_drawer = QFrame()
+        self.log_drawer.setObjectName("logDrawer")
+        log_layout = QVBoxLayout(self.log_drawer)
+        log_layout.setContentsMargins(10, 8, 10, 8)
+        log_layout.setSpacing(4)
+        log_title = QLabel("ACTIVITY LOG")
+        log_title.setObjectName("sectionEyebrow")
+        log_layout.addWidget(log_title)
+        self.log = QTextEdit()
+        self.log.setObjectName("activityLog")
+        self.log.setReadOnly(True)
+        log_layout.addWidget(self.log, 1)
+
         self.splitter = QSplitter(Qt.Orientation.Vertical)
         self.splitter.addWidget(self.results)
-        self.log = QTextEdit()
-        self.log.setReadOnly(True)
-        self.splitter.addWidget(self.log)
-        controls.addWidget(self.splitter)
-        self.show_log = QCheckBox("Show log")
-        self.show_log.setChecked(True)
-        self.show_log.toggled.connect(self.log.setVisible)
-        controls.addWidget(self.show_log)
+        self.splitter.addWidget(self.log_drawer)
+        self.splitter.setStretchFactor(0, 3)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setCollapsible(0, False)
+        self.splitter.setSizes([420, 140])
+        controls.addWidget(self.splitter, 1)
+        self.show_log.toggled.connect(self._toggle_log_drawer)
         self.tabs.addTab(download, "Download")
+
+        # Tab 2: Queue
         queue = QWidget()
         queue_layout = QVBoxLayout(queue)
+        queue_layout.setContentsMargins(20, 16, 20, 16)
+        queue_layout.setSpacing(12)
+
+        queue_toolbar = QHBoxLayout()
+        queue_toolbar.setSpacing(8)
+        self.start_button = _set_variant(QPushButton("Start queue"), "primary")
+        self.retry_button = _set_variant(QPushButton("Retry selected"), "secondary")
+        self.retry_button.clicked.connect(self.retry_selected)
+        self.rematch_button = _set_variant(QPushButton("Rematch selected"), "secondary")
+        self.rematch_button.clicked.connect(self.rematch_selected)
+        queue_toolbar.addWidget(self.start_button)
+        queue_toolbar.addWidget(self.retry_button)
+        queue_toolbar.addWidget(self.rematch_button)
+        queue_toolbar.addStretch(1)
+        batch = _set_variant(QPushButton("Import batch…"), "secondary")
+        batch.clicked.connect(self.import_batch)
+        export = _set_variant(QPushButton("Export JSON…"), "ghost")
+        export.clicked.connect(self.export_results)
+        queue_toolbar.addWidget(batch)
+        queue_toolbar.addWidget(export)
+        queue_layout.addLayout(queue_toolbar)
+
         self.queue_table = QTableWidget(0, 3)
-        self.queue_table.setHorizontalHeaderLabels(["Track", "Status", "Progress"])
+        self.queue_table.setHorizontalHeaderLabels(
+            ["TRACK / SOURCE", "STATUS", "PROGRESS"]
+        )
+        self.queue_table.setAlternatingRowColors(True)
+        self.queue_table.setShowGrid(False)
+        self.queue_table.verticalHeader().setVisible(False)
+        self.queue_table.verticalHeader().setDefaultSectionSize(38)
         self.queue_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
         )
         self.queue_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        queue_layout.addWidget(self.queue_table)
-        self.start_button = QPushButton("Start queue")
-        queue_layout.addWidget(self.start_button)
-        batch = QPushButton("Import batch file")
-        batch.clicked.connect(self.import_batch)
-        queue_layout.addWidget(batch)
-        export = QPushButton("Export JSON results")
-        export.clicked.connect(self.export_results)
-        queue_layout.addWidget(export)
-        self.retry_button = QPushButton("Retry selected")
-        self.retry_button.clicked.connect(self.retry_selected)
-        queue_layout.addWidget(self.retry_button)
-        self.rematch_button = QPushButton("Rematch selected")
-        self.rematch_button.clicked.connect(self.rematch_selected)
-        queue_layout.addWidget(self.rematch_button)
+        q_header = self.queue_table.horizontalHeader()
+        q_header.setDefaultAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        q_header.setStretchLastSection(False)
+        q_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        q_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        q_header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        self.queue_table.setColumnWidth(1, 130)
+        self.queue_table.setColumnWidth(2, 190)
+        queue_layout.addWidget(self.queue_table, 1)
+
+        summary_bar = QFrame()
+        summary_bar.setObjectName("queueSummaryBar")
+        summary_bar.setFixedHeight(36)
+        summary_layout = QHBoxLayout(summary_bar)
+        summary_layout.setContentsMargins(14, 0, 14, 0)
+        self.queue_summary = QLabel("0 queued items")
+        summary_layout.addWidget(self.queue_summary)
+        summary_layout.addStretch(1)
+        mode_note = QLabel("Sequential safe queue")
+        summary_layout.addWidget(mode_note)
+        queue_layout.addWidget(summary_bar)
         self.tabs.addTab(queue, "Queue")
+
+        # Tab 3: Config
         self.build_config_tab()
+
         self.search_button.clicked.connect(self.search)
         self.download_button.clicked.connect(self.download)
         self.queue_button.clicked.connect(self.queue_selected)
@@ -318,74 +871,200 @@ class MainWindow(QWidget):
         self.start_button.clicked.connect(self.start_queue)
         self.query.returnPressed.connect(self.search)
 
+        # Apply QSS after all widgets and variant properties are constructed.
+        self.setStyleSheet(APP_STYLESHEET)
+
+    def _make_checkbox(self, label: str = "", checked: bool = False) -> QCheckBox:
+        box = QCheckBox(label)
+        box.setChecked(checked)
+        box.setStyle(self._check_style)
+        return box
+
+    def _toggle_log_drawer(self, visible: bool) -> None:
+        self.log_drawer.setVisible(visible)
+        self.log.setVisible(visible)
+
+    def _make_status_item(self, status: str) -> QTableWidgetItem:
+        item = QTableWidgetItem(status)
+        color = STATUS_COLORS.get(status.lower(), TOKENS["text_secondary"])
+        item.setForeground(QColor(color))
+        return item
+
+    def _set_row_status(self, row: int, status: str) -> None:
+        item = self.queue_table.item(row, 1)
+        if item is None:
+            item = QTableWidgetItem(status)
+            self.queue_table.setItem(row, 1, item)
+        else:
+            item.setText(status)
+        color = STATUS_COLORS.get(status.lower(), TOKENS["text_secondary"])
+        item.setForeground(QColor(color))
+        self._update_queue_summary()
+
+    def _update_queue_summary(self) -> None:
+        total = len(self.queue_items)
+        if total == 0:
+            self.queue_summary.setText("0 queued items")
+            return
+        counts: dict[str, int] = {}
+        for item in self.queue_items:
+            key = str(item.get("status", "pending")).lower()
+            counts[key] = counts.get(key, 0) + 1
+        parts = [f"{total} queued item" + ("s" if total != 1 else "")]
+        for key in (
+            "downloaded",
+            "running",
+            "pending",
+            "skipped",
+            "failed",
+            "cancelled",
+        ):
+            if counts.get(key):
+                parts.append(f"{counts[key]} {key}")
+        self.queue_summary.setText("   •   ".join(parts))
+
+    def _build_section_group(self, section: str, values: dict[str, Any]) -> QGroupBox:
+        group = QGroupBox(section.upper())
+        form = QFormLayout(group)
+        form.setContentsMargins(12, 12, 12, 12)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(8)
+        for key, value in values.items():
+            if isinstance(value, bool):
+                widget = self._make_checkbox("", checked=value)
+            elif isinstance(value, int) and -(2**31) <= value < 2**31:
+                widget = QSpinBox()
+                widget.setRange(-(2**31), 2**31 - 1)
+                widget.setValue(value)
+            elif isinstance(value, (str, float, list)):
+                widget = QLineEdit()
+                widget.setText(
+                    tomlkit.dumps({"value": value}).split("=", 1)[1].strip()
+                    if isinstance(value, list)
+                    else str(value)
+                )
+                if any(word in key for word in ("arl", "secret", "token", "password")):
+                    widget.setEchoMode(QLineEdit.EchoMode.Password)
+            else:
+                continue
+            self.config_widgets[(section, key)] = widget
+            self.original_values[(section, key)] = value
+            help_text = {
+                "arl": "Deezer credential; use a valid account cookie.",
+                "quality": "Deezer: 1 requests 320kbps MP3, 2 requests FLAC.",
+                "folder": "Audio output directory.",
+                "downloads_path": "SQLite download-history path.",
+                "failed_downloads_path": "SQLite failed-history path.",
+                "track_format": "Filename template; add {id} to avoid ambiguous names.",
+                "codec": "FFmpeg conversion codec; source file is removed after success.",
+                "verify_ssl": "Keep enabled for certificate verification.",
+                "max_connections": "Engine limit; current batch tracks remain sequential.",
+            }.get(
+                key,
+                f"{section}.{key}: see docs/configuration.md for supported behavior.",
+            )
+            widget.setToolTip(help_text)
+            form.addRow(key.replace("_", " ").title(), widget)
+        return group
+
     def build_config_tab(self) -> None:
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        layout.addWidget(QLabel(str(self.config_path)))
-        setup = QPushButton("Run setup wizard")
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(12)
+
+        action_bar = QHBoxLayout()
+        action_bar.setSpacing(10)
+        path_col = QVBoxLayout()
+        path_col.setSpacing(2)
+        self.config_path_label = QLabel(str(self.config_path))
+        self.config_path_label.setObjectName("monoPath")
+        path_col.addWidget(self.config_path_label)
+        self.config_status = QLabel("")
+        self.config_status.setObjectName("configStatus")
+        path_col.addWidget(self.config_status)
+        action_bar.addLayout(path_col, 1)
+
+        setup = _set_variant(QPushButton("Setup wizard…"), "secondary")
         setup.clicked.connect(self.run_setup)
-        layout.addWidget(setup)
+        save = _set_variant(QPushButton("Save config"), "primary")
+        save.clicked.connect(self.save_config)
+        action_bar.addWidget(setup)
+        action_bar.addWidget(save)
+        layout.addLayout(action_bar)
+
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         fields = QWidget()
         groups = QVBoxLayout(fields)
+        groups.setContentsMargins(0, 0, 8, 12)
+        groups.setSpacing(14)
+        self.other_sections_container = None
+        self.other_sections_toggle = None
+
         try:
             document = tomlkit.parse(self.config_path.read_text(encoding="utf-8"))
-            for section, values in document.items():
-                if not isinstance(values, dict):
-                    continue
-                group = QGroupBox(section.upper())
-                form = QFormLayout(group)
-                for key, value in values.items():
-                    if isinstance(value, bool):
-                        widget = QCheckBox()
-                        widget.setChecked(value)
-                    elif isinstance(value, int) and -(2**31) <= value < 2**31:
-                        widget = QSpinBox()
-                        widget.setRange(-(2**31), 2**31 - 1)
-                        widget.setValue(value)
-                    elif isinstance(value, (str, float, list)):
-                        widget = QLineEdit()
-                        widget.setText(
-                            tomlkit.dumps({"value": value}).split("=", 1)[1].strip()
-                            if isinstance(value, list)
-                            else str(value)
-                        )
-                        if any(
-                            word in key
-                            for word in ("arl", "secret", "token", "password")
-                        ):
-                            widget.setEchoMode(QLineEdit.EchoMode.Password)
-                    else:
-                        continue
-                    self.config_widgets[(section, key)] = widget
-                    self.original_values[(section, key)] = value
-                    help_text = {
-                        "arl": "Deezer credential; use a valid account cookie.",
-                        "quality": "Deezer: 1 requests 320kbps MP3, 2 requests FLAC.",
-                        "folder": "Audio output directory.",
-                        "downloads_path": "SQLite download-history path.",
-                        "failed_downloads_path": "SQLite failed-history path.",
-                        "track_format": "Filename template; add {id} to avoid ambiguous names.",
-                        "codec": "FFmpeg conversion codec; source file is removed after success.",
-                        "verify_ssl": "Keep enabled for certificate verification.",
-                        "max_connections": "Engine limit; current batch tracks remain sequential.",
-                    }.get(
-                        key,
-                        f"{section}.{key}: see docs/configuration.md for supported behavior.",
+            sections = [
+                (sec, vals)
+                for sec, vals in document.items()
+                if isinstance(vals, dict) and vals
+            ]
+            core_order = {name: idx for idx, name in enumerate(CORE_CONFIG_SECTIONS)}
+            core_sections = sorted(
+                [(s, v) for s, v in sections if s in core_order],
+                key=lambda pair: core_order[pair[0]],
+            )
+            other_sections = [(s, v) for s, v in sections if s not in core_order]
+
+            if core_sections:
+                core_grid = QGridLayout()
+                core_grid.setSpacing(14)
+                for idx, (sec, vals) in enumerate(core_sections):
+                    group = self._build_section_group(sec, vals)
+                    core_grid.addWidget(group, idx // 2, idx % 2)
+                core_grid.setColumnStretch(0, 1)
+                core_grid.setColumnStretch(1, 1)
+                groups.addLayout(core_grid)
+
+            if other_sections:
+                names_preview = ", ".join(
+                    s.replace("_", " ").title() for s, _ in other_sections[:6]
+                )
+                if len(other_sections) > 6:
+                    names_preview += ", …"
+                toggle = QPushButton(f"▸  Other streamrip sections ({names_preview})")
+                toggle.setObjectName("collapseToggle")
+                toggle.setCheckable(True)
+                toggle.setChecked(False)
+                other_box = QWidget()
+                other_grid = QGridLayout(other_box)
+                other_grid.setContentsMargins(0, 4, 0, 0)
+                other_grid.setSpacing(14)
+                for idx, (sec, vals) in enumerate(other_sections):
+                    other_grid.addWidget(
+                        self._build_section_group(sec, vals), idx // 2, idx % 2
                     )
-                    widget.setToolTip(help_text)
-                    form.addRow(key.replace("_", " ").title(), widget)
-                groups.addWidget(group)
+                other_grid.setColumnStretch(0, 1)
+                other_grid.setColumnStretch(1, 1)
+                other_box.setVisible(False)
+
+                def _toggle_other(expanded: bool) -> None:
+                    other_box.setVisible(expanded)
+                    arrow = "▾" if expanded else "▸"
+                    toggle.setText(
+                        f"{arrow}  Other streamrip sections ({names_preview})"
+                    )
+
+                toggle.toggled.connect(_toggle_other)
+                self.other_sections_toggle = toggle
+                self.other_sections_container = other_box
+                groups.addWidget(toggle)
+                groups.addWidget(other_box)
+            groups.addStretch(1)
         except Exception:
             groups.addWidget(QLabel("No readable config. Run mdl --setup first."))
         scroll.setWidget(fields)
-        layout.addWidget(scroll)
-        save = QPushButton("Save Config")
-        save.clicked.connect(self.save_config)
-        layout.addWidget(save)
-        self.config_status = QLabel("")
-        layout.addWidget(self.config_status)
+        layout.addWidget(scroll, 1)
         self.tabs.addTab(tab, "Config")
 
     def run_setup(self) -> None:
@@ -393,7 +1072,11 @@ class MainWindow(QWidget):
             return
         dialog = WorkerDialog(self)
         dialog.setWindowTitle("Setup")
+        dialog.setMinimumWidth(460)
         form = QFormLayout(dialog)
+        form.setContentsMargins(20, 20, 20, 20)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
         try:
             existing = (
                 tomlkit.parse(self.config_path.read_text(encoding="utf-8"))
@@ -401,7 +1084,7 @@ class MainWindow(QWidget):
                 else {}
             )
         except Exception as error:
-            self.config_status.setText(f"Error: {error}")
+            self._set_config_status(f"Error: {error}", is_error=True)
             return
         arl = QLineEdit(existing.get("deezer", {}).get("arl", ""))
         arl.setEchoMode(QLineEdit.EchoMode.Password)
@@ -414,8 +1097,10 @@ class MainWindow(QWidget):
         quality.setRange(1, 2)
         quality.setValue(existing.get("deezer", {}).get("quality", 1))
         form.addRow("ARL", arl)
-        form.addRow("Folder", folder)
-        browse = QPushButton("Choose folder")
+        folder_row = QHBoxLayout()
+        folder_row.setSpacing(8)
+        folder_row.addWidget(folder, 1)
+        browse = _set_variant(QPushButton("Browse…"), "secondary")
         browse.clicked.connect(
             lambda: folder.setText(
                 QFileDialog.getExistingDirectory(
@@ -424,10 +1109,12 @@ class MainWindow(QWidget):
                 or folder.text()
             )
         )
-        form.addRow(browse)
-        form.addRow("Quality: 1 MP3, 2 FLAC", quality)
-        save = QPushButton("Validate and save")
-        form.addRow(save)
+        folder_row.addWidget(browse)
+        form.addRow("Folder", folder_row)
+        form.addRow("Quality (1 MP3 / 2 FLAC)", quality)
+        save = _set_variant(QPushButton("Validate and save"), "primary")
+        form.addRow("", save)
+        dialog.setStyleSheet(APP_STYLESHEET)
 
         validated_arl = ""
 
@@ -452,7 +1139,7 @@ class MainWindow(QWidget):
                     },
                 )
                 dialog.accept()
-                self.config_status.setText(
+                self._set_config_status(
                     "Setup saved. Reopen the window to refresh config fields."
                 )
             except Exception as error:
@@ -473,6 +1160,14 @@ class MainWindow(QWidget):
 
         save.clicked.connect(finish)
         dialog.exec()
+
+    def _set_config_status(self, message: str, *, is_error: bool = False) -> None:
+        self.config_status.setProperty("error", "true" if is_error else "false")
+        self.config_status.setText(message)
+        style = self.config_status.style()
+        if style is not None:
+            style.unpolish(self.config_status)
+            style.polish(self.config_status)
 
     def save_config(self) -> None:
         try:
@@ -503,14 +1198,14 @@ class MainWindow(QWidget):
                 _secure_write(self.config_path, tomlkit.dumps(document))
                 for key, value in changed:
                     self.original_values[key] = value
-            self.config_status.setText(
+            self._set_config_status(
                 "Config saved; external changes preserved, reopen to refresh: "
                 + ", ".join(external_changes)
                 if external_changes
                 else "Config saved"
             )
         except Exception as error:
-            self.config_status.setText(f"Error: {error}")
+            self._set_config_status(f"Error: {error}", is_error=True)
 
     def show_candidates(self, candidates: list[dict]) -> None:
         self.results.clear()
@@ -520,11 +1215,22 @@ class MainWindow(QWidget):
             artist = candidate["artist"]
             album_key = (artist, candidate["album"])
             if artist not in artists:
-                artists[artist] = QTreeWidgetItem(self.results, [artist])
+                artist_item = QTreeWidgetItem(self.results, [artist])
+                artist_font = artist_item.font(0)
+                artist_font.setWeight(600)
+                artist_item.setFont(0, artist_font)
+                artists[artist] = artist_item
             if album_key not in albums:
-                albums[album_key] = QTreeWidgetItem(
-                    artists[artist], [candidate["album"]]
+                album_item = QTreeWidgetItem(artists[artist], [candidate["album"]])
+                album_item.setForeground(
+                    0,
+                    QColor(
+                        TOKENS["info_fg"]
+                        if "soundcloud_track" in candidate
+                        else TOKENS["text_secondary"]
+                    ),
                 )
+                albums[album_key] = album_item
             item = QTreeWidgetItem(
                 albums[album_key],
                 [
@@ -535,6 +1241,19 @@ class MainWindow(QWidget):
                     else "",
                     "Yes" if candidate.get("explicit") else "No",
                 ],
+            )
+            item.setTextAlignment(
+                1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
+            item.setTextAlignment(2, Qt.AlignmentFlag.AlignCenter)
+            item.setForeground(1, QColor(TOKENS["text_secondary"]))
+            item.setForeground(
+                2,
+                QColor(
+                    TOKENS["warning_fg"]
+                    if candidate.get("explicit")
+                    else TOKENS["text_muted"]
+                ),
             )
             item.setData(0, Qt.ItemDataRole.UserRole, candidate)
         self.results.expandAll()
@@ -593,6 +1312,13 @@ class MainWindow(QWidget):
         self.download_button.setEnabled(False)
         self.worker.start()
 
+    def _make_progress_bar(self) -> QProgressBar:
+        progress = QProgressBar()
+        progress.setRange(0, 100)
+        progress.setValue(0)
+        progress.setTextVisible(False)
+        return progress
+
     def import_batch(self) -> None:
         if self.worker is not None and self.worker.isRunning():
             return
@@ -612,10 +1338,9 @@ class MainWindow(QWidget):
                 row = self.queue_table.rowCount()
                 self.queue_table.insertRow(row)
                 self.queue_table.setItem(row, 0, QTableWidgetItem(value))
-                self.queue_table.setItem(row, 1, QTableWidgetItem("Pending"))
-                progress = QProgressBar()
-                progress.setRange(0, 100)
-                self.queue_table.setCellWidget(row, 2, progress)
+                self.queue_table.setItem(row, 1, self._make_status_item("Pending"))
+                self.queue_table.setCellWidget(row, 2, self._make_progress_bar())
+            self._update_queue_summary()
         except Exception as error:
             self.log.append(f"Batch import failed: {error}")
 
@@ -649,7 +1374,8 @@ class MainWindow(QWidget):
         )
         if path:
             self.engine_config_path = path
-            self.engine_label.setText(path)
+            self.engine_label.setText(f"Engine: {Path(path).name}")
+            self.engine_label.setToolTip(path)
 
     def record_outcome(self, outcome: dict) -> None:
         outcome = dict(outcome)
@@ -671,12 +1397,9 @@ class MainWindow(QWidget):
                 result["status"]
                 for result in self.queue_items[self.active_row]["outcomes"]
             ]
-            self.queue_items[self.active_row]["status"] = (
-                "failed" if "failed" in statuses else outcome["status"]
-            )
-            self.queue_table.item(self.active_row, 1).setText(
-                self.queue_items[self.active_row]["status"]
-            )
+            status = "failed" if "failed" in statuses else outcome["status"]
+            self.queue_items[self.active_row]["status"] = status
+            self._set_row_status(self.active_row, status)
 
     def search(self) -> None:
         if self.query.text().strip():
@@ -708,11 +1431,9 @@ class MainWindow(QWidget):
             self.queue_table.setItem(
                 row, 0, QTableWidgetItem(format_track_candidate(candidate))
             )
-            self.queue_table.setItem(row, 1, QTableWidgetItem("Pending"))
-            progress = QProgressBar()
-            progress.setRange(0, 100)
-            progress.setValue(0)
-            self.queue_table.setCellWidget(row, 2, progress)
+            self.queue_table.setItem(row, 1, self._make_status_item("Pending"))
+            self.queue_table.setCellWidget(row, 2, self._make_progress_bar())
+        self._update_queue_summary()
 
     def replace_queue_candidate(self, row: int, candidate: dict) -> None:
         self.queue_items[row].pop("outcome", None)
@@ -722,9 +1443,11 @@ class MainWindow(QWidget):
         self.queue_items[row]["candidate"] = candidate
         self.queue_items[row]["status"] = "Pending"
         self.queue_table.item(row, 0).setText(format_track_candidate(candidate))
-        self.queue_table.item(row, 1).setText("Pending")
-        self.queue_table.cellWidget(row, 2).setRange(0, 100)
-        self.queue_table.cellWidget(row, 2).setValue(0)
+        self._set_row_status(row, "Pending")
+        progress = self.queue_table.cellWidget(row, 2)
+        if progress is not None:
+            progress.setRange(0, 100)
+            progress.setValue(0)
 
     def retry_selected(self) -> None:
         if self.worker is not None and self.worker.isRunning():
@@ -740,7 +1463,11 @@ class MainWindow(QWidget):
                     self.queue_items[row].get("retry_items", []) or None
                 )
                 self.queue_items[row]["status"] = "Pending"
-                self.queue_table.item(row, 1).setText("Pending")
+                self._set_row_status(row, "Pending")
+                progress = self.queue_table.cellWidget(row, 2)
+                if progress is not None:
+                    progress.setRange(0, 100)
+                    progress.setValue(0)
 
     def rematch_selected(self) -> None:
         if self.worker is not None and self.worker.isRunning():
@@ -755,17 +1482,26 @@ class MainWindow(QWidget):
         }
         dialog = WorkerDialog(self)
         dialog.setWindowTitle("Rematch track")
+        dialog.resize(560, 400)
         layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
+        search_bar = QHBoxLayout()
+        search_bar.setSpacing(8)
         query = QLineEdit(f"{candidate['artist']} {candidate['title']}")
-        layout.addWidget(query)
-        search = QPushButton("Search matches")
-        layout.addWidget(search)
+        search_bar.addWidget(query, 1)
+        search = _set_variant(QPushButton("Search matches"), "primary")
+        search_bar.addWidget(search)
+        layout.addLayout(search_bar)
         choices = QTreeWidget()
-        choices.setHeaderLabels(["Match"])
-        layout.addWidget(choices)
-        select = QPushButton("Use selected match")
+        choices.setHeaderLabels(["MATCH"])
+        choices.setAlternatingRowColors(True)
+        choices.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(choices, 1)
+        select = _set_variant(QPushButton("Use selected match"), "primary")
         select.setEnabled(False)
         layout.addWidget(select)
+        dialog.setStyleSheet(APP_STYLESHEET)
         worker = None
 
         def found(candidates) -> None:
@@ -828,8 +1564,10 @@ class MainWindow(QWidget):
             if item["status"] == "Pending":
                 self.active_row = row
                 item["status"] = "Running"
-                self.queue_table.item(row, 1).setText("Running")
-                self.queue_table.cellWidget(row, 2).setRange(0, 0)
+                self._set_row_status(row, "Running")
+                progress = self.queue_table.cellWidget(row, 2)
+                if progress is not None:
+                    progress.setRange(0, 0)
                 self.start_worker(
                     "download",
                     format_track_candidate(item["candidate"])
@@ -849,13 +1587,13 @@ class MainWindow(QWidget):
                 self.queue_items[self.active_row]["status"] = (
                     "cancelled" if message == "Cancelled" else "failed"
                 )
-            self.queue_table.item(self.active_row, 1).setText(
-                self.queue_items[self.active_row]["status"]
+            self._set_row_status(
+                self.active_row, self.queue_items[self.active_row]["status"]
             )
-            self.queue_table.cellWidget(self.active_row, 2).setRange(0, 100)
-            self.queue_table.cellWidget(self.active_row, 2).setValue(
-                100 if success else 0
-            )
+            progress = self.queue_table.cellWidget(self.active_row, 2)
+            if progress is not None:
+                progress.setRange(0, 100)
+                progress.setValue(100 if success else 0)
             self.active_row = None
 
     def queue_after_worker(self, owner=None) -> None:
