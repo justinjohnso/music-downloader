@@ -1,8 +1,12 @@
 import base64
+import logging
 from typing import List, Dict, Tuple, Any
 import spotipy
 from spotipy.oauth2 import SpotifyClientCredentials, SpotifyOAuth
 from pathlib import Path
+
+logging.getLogger("spotipy").setLevel(logging.CRITICAL)
+
 
 # Pre-configured default Spotify credentials (base64 obfuscated)
 _DEFAULT_CLIENT_ID = base64.b64decode(
@@ -97,8 +101,21 @@ def get_spotify_tracks(
 
     if spotify_type == "track":
         sp = _get_spotify_app_client(client_id, client_secret)
-
-        track = sp.track(spotify_id)
+        try:
+            track = sp.track(spotify_id)
+        except spotipy.SpotifyException as error:
+            if error.http_status == 403:
+                raise RuntimeError(
+                    "Spotify returned 403 Forbidden for this track. Spotify restricts "
+                    "Web API catalog access for unapproved apps; configure your own "
+                    "Spotify app credentials via 'mdl setup'."
+                ) from error
+            if error.http_status == 404:
+                raise RuntimeError(
+                    "Spotify returned 404 Not Found for this track. Check that the "
+                    "Spotify track link is valid and publicly available."
+                ) from error
+            raise
         artist = track["artists"][0]["name"]
         title = track["name"]
         tracks.append({"artist": artist, "title": title})
@@ -134,50 +151,73 @@ def get_spotify_tracks(
                         }
                     results = sp.next(results)
             except spotipy.SpotifyException as error:
+                if error.http_status == 404 and spotify_id.startswith("37i9dQZ"):
+                    raise RuntimeError(
+                        "Spotify's Web API blocks third-party access to Spotify-generated "
+                        "playlists (such as Wrapped, Discover Weekly, Release Radar, and "
+                        "Daily Mixes), returning 404 Not Found. Workaround: copy the tracks "
+                        "into a new playlist in your Spotify account and pass that new "
+                        "playlist link to mdl."
+                    ) from error
                 if not user_authenticated and error.http_status in (401, 403, 404):
                     sp = _get_spotify_user_client(client_id, client_secret)
                     continue
                 if error.http_status == 401:
                     raise RuntimeError(
-                        "Spotify rejected this playlist request. "
+                        "Spotify rejected this playlist request (401 Unauthorized). "
                         "The authenticated Spotify user may not have access to this playlist, "
                         "or the OAuth token is stale. Try a playlist owned by the logged-in user "
                         "or re-authenticate."
+                    ) from error
+                if error.http_status == 403:
+                    raise RuntimeError(
+                        "Spotify returned 403 Forbidden for this playlist. Spotify restricts "
+                        "Web API access for unapproved apps and accounts not on the app's "
+                        "allowlist, or the logged-in Spotify account cannot access this "
+                        "playlist. Try a public user-owned playlist or configure your own "
+                        "Spotify app credentials via 'mdl setup'."
+                    ) from error
+                if error.http_status == 404:
+                    raise RuntimeError(
+                        "Spotify returned 404 Not Found for this playlist. The playlist may "
+                        "be deleted, private to another Spotify account, or a Spotify-owned "
+                        "playlist blocked by Spotify's Web API. If you can open it in Spotify, "
+                        "copy its tracks into a new playlist you own and pass that link to mdl."
                     ) from error
                 raise
 
     elif spotify_type == "album":
         sp = _get_spotify_app_client(client_id, client_secret)
-
-        # Get album name
-        album_info = sp.album(spotify_id)
-        album_name = album_info["name"]
-
-        # Get album tracks
-        results = sp.album_tracks(spotify_id)
-
-        for item in results["items"]:
-            if item:
-                artist = (
-                    item["artists"][0]["name"] if item["artists"] else "Unknown Artist"
-                )
-                title = item["name"]
-                tracks.append({"artist": artist, "title": title})
-
-        # Handle albums with more than 50 tracks (Spotify's pagination)
-        while results["next"]:
-            results = sp.next(results)
-            for item in results["items"]:
-                if item:
-                    artist = (
-                        item["artists"][0]["name"]
-                        if item["artists"]
-                        else "Unknown Artist"
-                    )
-                    title = item["name"]
-                    tracks.append({"artist": artist, "title": title})
-
-        return tracks, {"is_playlist": True, "name": album_name}
+        try:
+            album_info = sp.album(spotify_id)
+            album_name = album_info["name"]
+            results = sp.album_tracks(spotify_id)
+            while True:
+                for item in results["items"]:
+                    if item:
+                        artist = (
+                            item["artists"][0]["name"]
+                            if item["artists"]
+                            else "Unknown Artist"
+                        )
+                        title = item["name"]
+                        tracks.append({"artist": artist, "title": title})
+                if not results["next"]:
+                    return tracks, {"is_playlist": True, "name": album_name}
+                results = sp.next(results)
+        except spotipy.SpotifyException as error:
+            if error.http_status == 403:
+                raise RuntimeError(
+                    "Spotify returned 403 Forbidden for this album. Spotify restricts "
+                    "Web API catalog access for unapproved apps; configure your own "
+                    "Spotify app credentials via 'mdl setup'."
+                ) from error
+            if error.http_status == 404:
+                raise RuntimeError(
+                    "Spotify returned 404 Not Found for this album. Check that the "
+                    "Spotify album link is valid and publicly available."
+                ) from error
+            raise
 
     else:
         raise ValueError(f"Unsupported Spotify link type: {spotify_type}")
