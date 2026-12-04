@@ -303,3 +303,68 @@ def test_gui_studio_layout_tokens_columns_and_collapsible_sections(window):
     widget.record_outcome({"status": "downloaded", "query": "first"})
     assert "1 downloaded" in widget.queue_summary.text()
     assert "1 pending" in widget.queue_summary.text()
+
+
+def test_gui_studio_graphite_state_machine_queue_ops_and_reload(window):
+    from src.gui import QualityComboBox
+
+    widget, path = window
+
+    # Idle / empty states keep destructive & selection-dependent controls disabled.
+    assert widget.results_stack.currentIndex() == 0
+    assert widget.queue_stack.currentIndex() == 0
+    assert widget.cancel_button.isEnabled() is False
+    assert widget.queue_button.isEnabled() is False
+    assert widget.start_button.isEnabled() is False
+    assert widget.stop_button.isEnabled() is False
+    assert widget.remove_button.isEnabled() is False
+    assert widget.clear_finished_button.isEnabled() is False
+    assert widget.export_button.isEnabled() is False
+    assert widget.show_log.isChecked() is False
+    assert widget.log_drawer.isHidden() is True
+
+    # Deezer quality uses QualityComboBox and preserves unexpected values.
+    q_widget = widget.config_widgets[("deezer", "quality")]
+    assert isinstance(q_widget, QualityComboBox)
+    assert q_widget.value() == 1
+    q_widget.setValue(9)
+    assert q_widget.value() == 9
+    q_widget.setValue(2)
+    assert q_widget.value() == 2
+
+    # Results reveal tree; Queue supports Remove and Clear finished cleanly.
+    widget.show_candidates([candidate("1"), candidate("2"), candidate("3")])
+    assert widget.results_stack.currentIndex() == 1
+    widget.results.topLevelItem(0).setSelected(True)
+    assert widget.queue_button.isEnabled() is True
+    widget.queue_selected()
+    assert widget.queue_stack.currentIndex() == 1
+    assert widget.start_button.isEnabled() is True
+
+    # Mark row 0 downloaded and row 1 skipped, verify progress states & Clear finished.
+    widget.active_row = 0
+    widget.record_outcome({"status": "downloaded", "query": "first"})
+    widget.worker_completed(True, "ok")
+    assert widget.queue_table.cellWidget(0, 2).property("state") == "done"
+
+    widget.active_row = 1
+    widget.record_outcome({"status": "skipped", "query": "second"})
+    widget.worker_completed(True, "ok")
+    assert widget.queue_table.cellWidget(1, 2).property("state") == "skipped"
+
+    assert widget.clear_finished_button.isEnabled() is True
+    widget.clear_finished()
+    assert len(widget.queue_items) == 1
+    assert widget.queue_items[0]["candidate"]["id"] == "3"
+
+    widget.queue_table.selectRow(0)
+    assert widget.remove_button.isEnabled() is True
+    widget.remove_selected()
+    assert len(widget.queue_items) == 0
+    assert widget.queue_stack.currentIndex() == 0
+
+    # In-place reload refreshes fields without adding duplicate tabs.
+    assert widget.tabs.count() == 3
+    widget.reload_config_fields()
+    assert widget.tabs.count() == 3
+    assert ("deezer", "quality") in widget.config_widgets
