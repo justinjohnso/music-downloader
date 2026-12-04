@@ -49,12 +49,15 @@ def _parser() -> argparse.ArgumentParser:
     _common(parser, config=True)
     commands = parser.add_subparsers(dest="command")
     download = commands.add_parser(
-        "download", help="Download a Spotify URL/URI or first Deezer query match."
+        "download",
+        help="Download a Spotify/SoundCloud URL/URI or first Deezer query match.",
     )
     _common(download, config=True)
     download.add_argument("input", nargs="?")
     download.add_argument(
-        "--batch", metavar="FILE", help="UTF-8 queries or Spotify links, one per line."
+        "--batch",
+        metavar="FILE",
+        help="UTF-8 queries, Spotify links, or SoundCloud links, one per line.",
     )
     download.add_argument(
         "--retries", type=int, default=0, help="Retry failed queue items 0-10 times."
@@ -271,7 +274,7 @@ def _download_queue(args, config_path, verbose) -> None:
     async def queued():
         items = []
         for value in values:
-            items.extend(await expand_input(value))
+            items.extend(await expand_input(value, config_path=config_path))
         outcomes = await run_queue(
             items, config_path=config_path, retries=args.retries, verbose=verbose
         )

@@ -20,7 +20,8 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import QThread, pyqtSignal
 from .spotify import is_spotify_link
-from .core import process_spotify_link, download_track
+from .soundcloud import is_soundcloud_link
+from .core import process_spotify_link, process_soundcloud_link, download_track
 
 
 async def run_download(query, verbose=False):
@@ -31,6 +32,8 @@ async def run_download(query, verbose=False):
     try:
         if is_spotify_link(query):
             await process_spotify_link(query, None, verbose)
+        elif is_soundcloud_link(query):
+            await process_soundcloud_link(query, None, verbose)
         else:
             await download_track(query, None, verbose)
         output = captured_output.getvalue()
@@ -66,6 +69,8 @@ def launch_gui():
             try:
                 if is_spotify_link(self.query):
                     coro = process_spotify_link(self.query, None, self.verbose)
+                elif is_soundcloud_link(self.query):
+                    coro = process_soundcloud_link(self.query, None, self.verbose)
                 else:
                     coro = download_track(self.query, None, self.verbose)
                 self.task = self.loop.create_task(coro)
@@ -111,10 +116,12 @@ def launch_gui():
     download_tab = QWidget()
     download_layout = QVBoxLayout()
 
-    download_layout.addWidget(QLabel("Enter artist/song or Spotify link:"))
+    download_layout.addWidget(
+        QLabel("Enter artist/song, Spotify link, or SoundCloud link:")
+    )
     query_input = QLineEdit()
     query_input.setPlaceholderText(
-        "e.g., The Beatles - Hey Jude or https://open.spotify.com/track/..."
+        "e.g., The Beatles - Hey Jude, https://open.spotify.com/..., or https://on.soundcloud.com/..."
     )
     download_layout.addWidget(query_input)
 
@@ -205,7 +212,11 @@ def launch_gui():
         nonlocal current_thread
         query = query_input.text().strip()
         if not query:
-            QMessageBox.warning(window, "Error", "Please enter a query or Spotify link")
+            QMessageBox.warning(
+                window,
+                "Error",
+                "Please enter a query, Spotify link, or SoundCloud link",
+            )
             return
         verbose = verbose_check.isChecked()
         result_text.clear()

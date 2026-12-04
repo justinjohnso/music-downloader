@@ -225,21 +225,58 @@ async def download_multiple_tracks(
     config = Config(config_path)
     apply_config_overrides(config, config_data)
     config.session.update_toml()  # Sync session changes back to file config
-    client = DeezerClient(config)
     db = _build_database_from_config(config)
 
-    try:
+    has_soundcloud = any("soundcloud_track" in t for t in tracks)
+    has_non_soundcloud = any("soundcloud_track" not in t for t in tracks)
+    client = None
+    sc_client = None
+    deezer_login_failed = False
+
+    async def _get_deezer_client():
+        nonlocal client, deezer_login_failed
+        if client is not None:
+            return client
+        if deezer_login_failed:
+            return None
+        candidate_client = DeezerClient(config)
         try:
-            await client.login()
+            await candidate_client.login()
         except AuthenticationError:
+            deezer_login_failed = True
             print(
                 "Deezer login failed — your ARL may be expired. Run 'mdl --set-arl' to update it."
             )
-            return
+            if (
+                getattr(candidate_client, "session", None)
+                and not candidate_client.session.closed
+            ):
+                await candidate_client.session.close()
+            return None
         except MissingCredentialsError:
+            deezer_login_failed = True
             print("No Deezer ARL configured. Run 'mdl --setup' to add one.")
-            return
+            if (
+                getattr(candidate_client, "session", None)
+                and not candidate_client.session.closed
+            ):
+                await candidate_client.session.close()
+            return None
         print("Logged in to Deezer.")
+        client = candidate_client
+        return client
+
+    try:
+        if has_non_soundcloud:
+            if await _get_deezer_client() is None and not has_soundcloud:
+                return
+        if has_soundcloud:
+            from streamrip.client.soundcloud import SoundcloudClient
+            from src.soundcloud import login_soundcloud_client
+
+            sc_client = SoundcloudClient(config)
+            await login_soundcloud_client(sc_client, config)
+            print("Logged in to SoundCloud.")
 
         if verbose:
             print(
@@ -250,10 +287,54 @@ async def download_multiple_tracks(
         successful_downloads = 0
         failed_downloads = 0
         duplicate_downloads = 0
+        redownload_successful = 0
         duplicate_tracks: List[Dict[str, str]] = []
 
         total_tracks = len(tracks)
         print(f"Processing {total_tracks} tracks...")
+
+        async def _download_via_deezer(
+            track_item: Dict[str, str],
+            *,
+            dup_mode: Literal["prompt", "skip", "redownload"] = "skip",
+            candidate_cb=None,
+            selected: TrackCandidate | None = None,
+        ) -> Tuple[Literal["downloaded", "duplicate_skipped", "failed"], Optional[str]]:
+            dz_client = await _get_deezer_client()
+            if dz_client is None:
+                return "failed", None
+            artist_name = track_item.get("artist", "")
+            title_name = track_item.get("title", "")
+            query_str = f"{artist_name} {title_name}".strip()
+            chosen_candidate = selected
+            isrc = track_item.get("isrc")
+            if chosen_candidate is None and selection_callback is None and isrc:
+                try:
+                    matches = await search_track_candidates_with_client(
+                        dz_client, query_str, result_limit
+                    )
+                    for match in matches:
+                        if (match.get("track") or {}).get("isrc") == isrc:
+                            chosen_candidate = match
+                            break
+                    if chosen_candidate is None and matches:
+                        chosen_candidate = matches[0]
+                except Exception:
+                    chosen_candidate = None
+            return await download_track_with_client(
+                dz_client,
+                config,
+                query_str,
+                db,
+                verbose,
+                duplicate_mode=dup_mode,
+                selection_callback=None
+                if chosen_candidate is not None
+                else selection_callback,
+                result_limit=result_limit,
+                selected_candidate=chosen_candidate,
+                candidate_callback=candidate_cb,
+            )
 
         # Process each track
         for i, track in enumerate(tracks):
@@ -264,24 +345,34 @@ async def download_multiple_tracks(
             print(f"\nProcessing track {i + 1}/{total_tracks}: {artist} - {title}")
 
             chosen = []
-            # Use the download function with shared client
-            status, track_label = await download_track_with_client(
-                client,
-                config,
-                search_string,
-                db,
-                verbose,
-                duplicate_mode="skip",
-                selection_callback=selection_callback,
-                result_limit=result_limit,
-                candidate_callback=chosen.append,
-            )
+            if "soundcloud_track" in track:
+                from src.soundcloud import download_soundcloud_track
+
+                status, track_label = await download_soundcloud_track(
+                    sc_client,
+                    config,
+                    track,
+                    db=db,
+                    verbose=verbose,
+                    duplicate_mode="skip",
+                    deezer_fallback=lambda item, cb=chosen.append: _download_via_deezer(
+                        item, dup_mode="skip", candidate_cb=cb
+                    ),
+                    candidate_callback=chosen.append,
+                )
+            else:
+                # Use the download function with shared client
+                status, track_label = await _download_via_deezer(
+                    track,
+                    dup_mode="skip",
+                    candidate_cb=chosen.append,
+                )
 
             if status == "downloaded":
                 successful_downloads += 1
             elif status == "duplicate_skipped":
                 duplicate_downloads += 1
-                if track_label:
+                if track_label and chosen:
                     duplicate_tracks.append(
                         {
                             "label": track_label,
@@ -306,18 +397,26 @@ async def download_multiple_tracks(
                     f"\nRe-downloading {len(tracks_to_redownload)} selected duplicate track(s)..."
                 )
             )
-            redownload_successful = 0
             redownload_failed = 0
             for track in tracks_to_redownload:
-                status, _ = await download_track_with_client(
-                    client,
-                    config,
-                    track["search_string"],
-                    db,
-                    verbose,
-                    duplicate_mode="redownload",
-                    selected_candidate=track["candidate"],
-                )
+                cand = track["candidate"]
+                if isinstance(cand, dict) and "soundcloud_track" in cand:
+                    from src.soundcloud import download_soundcloud_track
+
+                    status, _ = await download_soundcloud_track(
+                        sc_client,
+                        config,
+                        cand,
+                        db=db,
+                        verbose=verbose,
+                        duplicate_mode="redownload",
+                    )
+                else:
+                    status, _ = await _download_via_deezer(
+                        {"artist": "", "title": track["search_string"]},
+                        dup_mode="redownload",
+                        selected=cand,
+                    )
                 if status == "downloaded":
                     redownload_successful += 1
                 else:
@@ -329,8 +428,12 @@ async def download_multiple_tracks(
                 )
             )
 
-        # Generate M3U playlist file for Spotify playlists
-        if is_playlist and successful_downloads > 0 and playlist_name:
+        # Generate M3U playlist file for playlists
+        if (
+            is_playlist
+            and (successful_downloads + redownload_successful) > 0
+            and playlist_name
+        ):
             download_folder = config.session.downloads.folder
             # Sanitize playlist name for filename
             safe_name = "".join(
@@ -352,24 +455,23 @@ async def download_multiple_tracks(
                 print(f"Warning: Could not generate M3U playlist: {e}")
 
     finally:
-        # Clean up client session
-        if hasattr(client, "session") and client.session:
-            try:
-                if not client.session.closed:
-                    # Close the session
-                    await client.session.close()
-
-                # Close the connector
-                if hasattr(client.session, "_connector") and client.session._connector:
-                    await client.session._connector.close()
-
-                await asyncio.sleep(0.1)
-
-                if verbose:
-                    print("Successfully closed client session")
-            except (Exception, asyncio.CancelledError) as e:
-                if verbose:
-                    print(f"Error while closing client session: {e}")
+        # Clean up client sessions
+        for active_client in (client, sc_client):
+            if hasattr(active_client, "session") and active_client.session:
+                try:
+                    if not active_client.session.closed:
+                        await active_client.session.close()
+                    if (
+                        hasattr(active_client.session, "_connector")
+                        and active_client.session._connector
+                    ):
+                        await active_client.session._connector.close()
+                    await asyncio.sleep(0.1)
+                    if verbose:
+                        print("Successfully closed client session")
+                except (Exception, asyncio.CancelledError) as e:
+                    if verbose:
+                        print(f"Error while closing client session: {e}")
 
 
 async def download_track(
@@ -389,6 +491,18 @@ async def download_track(
         config_path (str, optional): Path to streamrip config file.
         verbose (bool): Whether to print detailed output.
     """
+    from src.soundcloud import is_soundcloud_link
+
+    if selected_candidate is None and is_soundcloud_link(search_string):
+        await process_soundcloud_link(
+            search_string,
+            config_path,
+            verbose,
+            selection_callback=selection_callback,
+            result_limit=result_limit,
+        )
+        return
+
     from src.config import (
         load_config_with_path,
         ensure_streamrip_config_exists,
@@ -812,6 +926,52 @@ async def process_spotify_link(
     except Exception as e:
         msg = str(e) or type(e).__name__
         print(f"Error processing Spotify link: {msg}")
+
+
+async def process_soundcloud_link(
+    soundcloud_link: str,
+    config_path: str = None,
+    verbose: bool = False,
+    *,
+    selection_callback: SelectionCallback | None = None,
+    result_limit: int = 10,
+) -> None:
+    """
+    Process a SoundCloud link to download tracks.
+
+    Args:
+        soundcloud_link: SoundCloud track, playlist, or user link
+        config_path: Path to streamrip config file
+        verbose: Whether to print detailed output
+    """
+    from src.soundcloud import get_soundcloud_tracks_Async
+
+    try:
+        print("Retrieving track information from SoundCloud...")
+        tracks, info = await get_soundcloud_tracks_Async(
+            soundcloud_link, config_path=config_path
+        )
+
+        if not tracks:
+            print("No tracks found in the SoundCloud link.")
+            return
+
+        print(f"Found {len(tracks)} tracks")
+
+        playlist_name = info["name"] if info["is_playlist"] else None
+        await download_multiple_tracks(
+            tracks,
+            config_path,
+            verbose,
+            info["is_playlist"],
+            playlist_name,
+            selection_callback=selection_callback,
+            result_limit=result_limit,
+        )
+
+    except Exception as e:
+        msg = str(e) or type(e).__name__
+        print(f"Error processing SoundCloud link: {msg}")
 
 
 def sync_downloads_db_from_library(

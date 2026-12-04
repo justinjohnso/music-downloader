@@ -472,9 +472,9 @@ def _apply_to_session(session, config_data: dict) -> None:
 
     if "soundcloud" in config_data:
         soundcloud = config_data["soundcloud"]
-        if soundcloud.get("client_id") is not None:
+        if soundcloud.get("client_id"):
             session.soundcloud.client_id = soundcloud["client_id"]
-        if soundcloud.get("app_version") is not None:
+        if soundcloud.get("app_version"):
             session.soundcloud.app_version = soundcloud["app_version"]
         if soundcloud.get("quality") is not None:
             session.soundcloud.quality = soundcloud["quality"]
