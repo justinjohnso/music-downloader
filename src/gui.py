@@ -44,6 +44,7 @@ from .config import (
 )
 from .workflow import run_queue
 from .search import search_track_candidates, format_track_candidate
+from .soundcloud import is_soundcloud_link, get_soundcloud_tracks_Async
 from .spotify import is_spotify_link, get_spotify_tracks
 
 
@@ -108,6 +109,11 @@ class Worker(QThread):
                     )
                     matches.extend(found)
                 self.candidates.emit(matches)
+            elif is_soundcloud_link(self.query):
+                tracks, _ = await get_soundcloud_tracks_Async(
+                    self.query, config_path=self.engine_config_path
+                )
+                self.candidates.emit(tracks)
             else:
                 self.candidates.emit(
                     await search_track_candidates(
@@ -133,7 +139,9 @@ class Worker(QThread):
             results = await run_queue(
                 self.queue_items
                 if self.queue_items is not None
-                else await expand_input(self.query),
+                else await expand_input(
+                    self.query, config_path=self.engine_config_path
+                ),
                 config_path=self.engine_config_path,
                 retries=self.retries,
                 verbose=self.verbose,
@@ -236,7 +244,9 @@ class MainWindow(QWidget):
         download = QWidget()
         controls = QVBoxLayout(download)
         self.query = QLineEdit()
-        self.query.setPlaceholderText("Artist / track or Spotify link")
+        self.query.setPlaceholderText(
+            "Artist / track, Spotify link, or SoundCloud link"
+        )
         controls.addWidget(self.query)
         buttons = QHBoxLayout()
         self.search_button = QPushButton("Search")
@@ -535,7 +545,7 @@ class MainWindow(QWidget):
         def collect(item) -> None:
             value = item.data(0, Qt.ItemDataRole.UserRole)
             if isinstance(value, dict):
-                candidates.setdefault(value["id"], value)
+                candidates.setdefault(("soundcloud_track" in value, value["id"]), value)
             for index in range(item.childCount()):
                 collect(item.child(index))
 
@@ -646,8 +656,10 @@ class MainWindow(QWidget):
         retained_candidate = outcome.pop("candidate", None)
         if self.active_row is not None:
             row = self.queue_items[self.active_row]
-            if retained_candidate is not None and not is_spotify_link(
-                row.get("query", "")
+            if (
+                retained_candidate is not None
+                and not is_spotify_link(row.get("query", ""))
+                and not is_soundcloud_link(row.get("query", ""))
             ):
                 row["candidate"] = retained_candidate
             row.setdefault("retry_items", []).append(
@@ -680,8 +692,13 @@ class MainWindow(QWidget):
 
     def queue_selected(self) -> None:
         for candidate in self.selected_candidates():
+            candidate_key = ("soundcloud_track" in candidate, candidate["id"])
             if any(
-                item.get("candidate", {}).get("id") == candidate["id"]
+                (
+                    "soundcloud_track" in (existing := item.get("candidate") or {}),
+                    existing.get("id"),
+                )
+                == candidate_key
                 for item in self.queue_items
             ):
                 continue

@@ -8,7 +8,13 @@ if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 from .spotify import is_spotify_link
-from .core import process_spotify_link, download_track, sync_downloads_db_from_library
+from .soundcloud import is_soundcloud_link
+from .core import (
+    process_spotify_link,
+    process_soundcloud_link,
+    download_track,
+    sync_downloads_db_from_library,
+)
 
 
 def _positive_limit(value: str) -> int:
@@ -45,7 +51,9 @@ def main():
         description="Download music tracks from Deezer using Streamrip."
     )
     parser.add_argument(
-        "input", nargs="?", help="Search query (artist and track name) or Spotify link"
+        "input",
+        nargs="?",
+        help="Search query (artist and track name), Spotify link, or SoundCloud link",
     )
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="Print detailed output"
@@ -160,6 +168,22 @@ def main():
             try:
                 asyncio.run(
                     process_spotify_link(
+                        args.input,
+                        args.config,
+                        args.verbose,
+                        selection_callback=selector,
+                        result_limit=args.result_limit,
+                    )
+                )
+            except KeyboardInterrupt:
+                print("\nOperation cancelled by user.")
+        elif is_soundcloud_link(args.input):
+            # Handle SoundCloud link
+            import asyncio
+
+            try:
+                asyncio.run(
+                    process_soundcloud_link(
                         args.input,
                         args.config,
                         args.verbose,

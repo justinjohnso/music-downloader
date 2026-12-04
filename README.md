@@ -1,12 +1,12 @@
 # Music Downloader
 
-Python CLI and PyQt6 GUI for downloading from Deezer using search queries or Spotify track, playlist, and album links. Spotify supplies metadata; audio comes from Deezer through bundled [streamrip](https://github.com/nathom/streamrip).
+Python CLI and PyQt6 GUI for downloading from Deezer and SoundCloud using search queries, Spotify links, or SoundCloud links. Spotify supplies metadata; audio comes from Deezer or directly from SoundCloud through bundled [streamrip](https://github.com/nathom/streamrip).
 
-Bare Spotify/query input keeps existing download behavior. The development CLI adds verbs: `mdl download INPUT`, `mdl search "Artist - Track"`, `mdl setup`, `mdl auth refresh`, `mdl library sync`, and `mdl gui`. Search uses streamrip's interactive Deezer menu: Enter downloads selected results; Escape exits. These verbs are not in published `0.1.0`. Qobuz fallback and a hosted Spotify backend are not provided.
+Bare Spotify, SoundCloud, or query input keeps existing download behavior. The development CLI adds verbs: `mdl download INPUT`, `mdl search "Artist - Track"`, `mdl setup`, `mdl auth refresh`, `mdl library sync`, and `mdl gui`. Search uses streamrip's interactive Deezer menu: Enter downloads selected results; Escape exits. These verbs are not in published `0.1.0`. Qobuz fallback and a hosted Spotify backend are not provided.
 
 ## Installation
 
-Requires Python 3.10 or later and pipx. FFmpeg is required only when audio conversion is enabled.
+Requires Python 3.10 or later and pipx. FFmpeg is required for SoundCloud streams and when audio conversion is enabled.
 
 On macOS:
 
@@ -42,13 +42,15 @@ mdl "The Beatles - Hey Jude"
 mdl "https://open.spotify.com/track/TRACK_ID"
 mdl "https://open.spotify.com/playlist/PLAYLIST_ID"
 mdl "spotify:album:ALBUM_ID"
+mdl "https://soundcloud.com/artist/track"
+mdl "https://on.soundcloud.com/SHORT_ID"
 mdl --verbose "Artist - Track"
 mdl-gui
 ```
 
-Use Spotify IDs in place of the uppercase placeholders. URLs can include query parameters. Track, playlist, and album URIs are supported.
+Use Spotify IDs in place of the uppercase placeholders. URLs can include query parameters. Spotify track, playlist, and album URIs are supported. SoundCloud track, playlist, system-playlist (`discover/sets/...`), user profile, user likes, widget player, `on.soundcloud.com` short links, and `soundcloud:` URIs are also supported.
 
-Downloads require a valid Deezer ARL. FLAC also requires suitable account access and available source files. With quality fallback enabled, an unavailable FLAC file can fall back to MP3.
+Deezer and Spotify downloads require a valid Deezer ARL. FLAC also requires suitable account access and available source files. With quality fallback enabled, an unavailable FLAC file can fall back to MP3. Unencrypted SoundCloud streams download directly via FFmpeg as 320kbps MP3 without requiring Deezer login; DRM-protected (`cbc-encrypted-hls`) or preview-only (`SNIP`/`BLOCK`) SoundCloud tracks automatically fall back to Deezer (matching by ISRC when present, then artist/title).
 
 Spotify track and album lookup uses app credentials. Playlist lookup first tries app credentials, then user OAuth for access-related failures. A private playlist must be accessible to the authenticated user. OAuth uses `http://127.0.0.1:8888/callback` and stores tokens at `~/.cache-music-downloader-spotify`.
 
@@ -108,7 +110,7 @@ Repair fills missing keys, renames legacy `[conversions]` when `[conversion]` is
 
 ## Download history and library sync
 
-Download history stores Deezer track IDs. Single-track duplicates can prompt for skip or redownload. Batch downloads initially skip duplicates, then offer review in an interactive terminal. Noninteractive runs skip duplicate review.
+Download history stores Deezer and SoundCloud track IDs. Single-track duplicates can prompt for skip or redownload. Batch downloads initially skip duplicates, then offer review in an interactive terminal. Noninteractive runs skip duplicate review.
 
 ```bash
 mdl --sync-db
@@ -168,7 +170,7 @@ Historical implementation notes live in `docs/ai/`; they are not user documentat
 - **Deezer login failed:** obtain a valid ARL and run `mdl --set-arl`. Credential-free download fallback is not supported.
 - **Spotify access failure:** verify your app credentials, registered redirect URI, app/user access, and playlist permissions. Public access does not prove private-playlist access.
 - **Missing vendored config:** initialize the submodule with `git submodule update --init --recursive`, then reinstall.
-- **Conversion failed:** check FFmpeg availability and codec support. AAC requires the `libfdk_aac` encoder.
+- **SoundCloud or conversion failed:** check FFmpeg availability and codec support. SoundCloud streams require `ffmpeg` on PATH; AAC conversion requires the `libfdk_aac` encoder.
 
 ## License
 

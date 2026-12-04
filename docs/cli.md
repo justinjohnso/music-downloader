@@ -7,13 +7,13 @@ mdl [--verbose] [--config PATH] VERB [ARGUMENTS] [VERB FLAGS]
 mdl INPUT
 ```
 
-Bare input is a shorthand for the existing download behavior, including Spotify resolution, history, and duplicate review. Use `mdl download -- "search"` for a query that matches a reserved verb.
+Bare input is a shorthand for the existing download behavior, including Spotify/SoundCloud resolution, history, and duplicate review. Use `mdl download -- "search"` for a query that matches a reserved verb.
 
 ## Commands
 
 | Command | Behavior | Flags |
 | --- | --- | --- |
-| `mdl download INPUT` | Existing Spotify/query matching and download workflow | `--batch FILE`, `--retries N`, `--retry-failed`, `--json` |
+| `mdl download INPUT` | Existing Spotify/SoundCloud/query matching and download workflow | `--batch FILE`, `--retries N`, `--retry-failed`, `--json` |
 | `mdl search QUERY` | Direct Deezer interactive search; Space selects, Enter authorizes downloads, Escape exits | `--type track\|album`, `--first`, `--output-file PATH`, `--num-results N` |
 | `mdl setup` | Existing config wizard | |
 | `mdl auth refresh [ARL]` | Validate/update only the Deezer ARL in both configs | Prefer omitting ARL for the masked prompt |
@@ -46,6 +46,7 @@ Search selections use upstream single-track/album media handling. Album folders 
 
 ```bash
 mdl "https://open.spotify.com/playlist/PLAYLIST_ID"
+mdl "https://on.soundcloud.com/SHORT_ID"
 mdl download "spotify:album:ALBUM_ID"
 mdl download "Artist - Track"
 mdl download --batch tracks.txt --retries 1
@@ -53,9 +54,9 @@ mdl download "Artist Track" --retry-failed
 mdl download "spotify:album:ALBUM_ID" --json
 ```
 
-Bare and plain `download` preserve the existing first-match behavior. Spotify supplies artist/title metadata, then mdl searches Deezer. It does not guarantee the same recording as the Spotify ID.
+Bare and plain `download` preserve the existing first-match behavior. Spotify supplies artist/title metadata, then mdl searches Deezer. It does not guarantee the same recording as the Spotify ID. SoundCloud links resolve tracks, playlists, system playlists, and user tracks/likes; unencrypted streams download directly as MP3 via FFmpeg, while DRM-protected or preview-only tracks fall back to Deezer (matching by ISRC first, then artist/title).
 
-`--batch FILE` reads UTF-8 queries or Spotify links, one per nonempty line. Lines starting with `#` are ignored. Batch input and positional input are mutually exclusive.
+`--batch FILE` reads UTF-8 queries, Spotify links, or SoundCloud links, one per nonempty line. Lines starting with `#` are ignored. Batch input and positional input are mutually exclusive.
 
 `--retries N` retries failed queue items 0-10 times, retaining the chosen match. `--retry-failed` offers retry/rematch/skip in a terminal; rematch explicitly chooses a replacement. JSON mode cannot use interactive retry.
 

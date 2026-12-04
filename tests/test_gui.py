@@ -194,3 +194,76 @@ def test_retry_retains_internal_candidate_without_exporting_it(window):
     widget.record_outcome(outcome)
     assert widget.queue_items[0]["candidate"]["id"] == "19"
     assert "candidate" not in widget.queue_items[0]["outcome"]
+
+
+def test_gui_soundcloud_search_queue_and_batch_retry(window, monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from src.gui import Worker
+    from src.soundcloud import build_soundcloud_track_entry
+    from src.workflow import DownloadOutcome
+
+    widget, _ = window
+    sc_entry = build_soundcloud_track_entry(
+        {
+            "id": 1,
+            "title": "SC Track",
+            "user": {"username": "SC Artist"},
+            "duration": 30_000,
+            "full_duration": 185_000,
+            "publisher_metadata": {"album_title": "SC EP", "explicit": True},
+        }
+    )
+    assert sc_entry["album"] == "SC EP"
+    assert sc_entry["duration"] == 185
+    assert sc_entry["explicit"] is True
+
+    emitted = []
+    monkeypatch.setattr(
+        "src.gui.get_soundcloud_tracks_Async",
+        AsyncMock(return_value=([sc_entry], {"is_playlist": False, "name": None})),
+    )
+    search_worker = Worker(
+        "search",
+        "https://soundcloud.com/sc-artist/sc-track",
+        engine_config_path="/custom/engine.toml",
+    )
+    search_worker.candidates.connect(emitted.append)
+    assert asyncio.run(search_worker.execute()) is True
+    assert emitted == [[sc_entry]]
+
+    # Same numeric id as Deezer candidate("1") should not collide in the queue.
+    widget.show_candidates([candidate("1"), sc_entry])
+    for i in range(widget.results.topLevelItemCount()):
+        widget.results.topLevelItem(i).setSelected(True)
+    widget.queue_selected()
+    assert len(widget.queue_items) == 2
+
+    # Batch SoundCloud row retains retry_batch rather than collapsing to one candidate.
+    sc_url = "https://soundcloud.com/sc-artist/sets/mix"
+    widget.queue_items.append({"query": sc_url, "status": "Running"})
+    row = widget.queue_table.rowCount()
+    widget.queue_table.insertRow(row)
+    from PyQt6.QtWidgets import QTableWidgetItem
+
+    widget.queue_table.setItem(row, 0, QTableWidgetItem(sc_url))
+    widget.queue_table.setItem(row, 1, QTableWidgetItem("Running"))
+    widget.active_row = row
+    widget.record_outcome(
+        {"status": "failed", "query": "SC Artist SC Track", "candidate": sc_entry}
+    )
+    assert "candidate" not in widget.queue_items[row]
+    assert len(widget.queue_items[row]["retry_items"]) == 1
+
+    # Batch download forwards engine_config_path to expand_input.
+    expand_mock = AsyncMock(
+        return_value=[{"query": "SC Artist SC Track", "candidate": sc_entry}]
+    )
+    queue_mock = AsyncMock(
+        return_value=[DownloadOutcome("SC Artist SC Track", "downloaded", "ok")]
+    )
+    monkeypatch.setattr("src.workflow.expand_input", expand_mock)
+    monkeypatch.setattr("src.gui.run_queue", queue_mock)
+    dl_worker = Worker("download", sc_url, engine_config_path="/custom/engine.toml")
+    assert asyncio.run(dl_worker.execute()) is True
+    assert expand_mock.call_args.kwargs["config_path"] == "/custom/engine.toml"

@@ -59,7 +59,7 @@ Register `http://127.0.0.1:8888/callback` for user OAuth. Playlist scopes are `p
 
 | Key | Type / setup default | Effect in mdl |
 | --- | --- | --- |
-| `downloads_enabled` | Boolean; `true` | Persist downloaded Deezer IDs and check duplicates. False disables both retention and duplicate detection. |
+| `downloads_enabled` | Boolean; `true` | Persist downloaded Deezer and SoundCloud IDs and check duplicates. False disables both retention and duplicate detection. |
 | `downloads_path` | String; platform streamrip data directory plus `downloads.db` | Download-history SQLite file. Empty paths are filled by repair; `~` expands without relocating a populated path. |
 | `failed_downloads_enabled` | Boolean; `true` | Provide the engine's failed-item database. Does not mean every mdl error is recorded. |
 | `failed_downloads_path` | String; same data directory plus `failed_downloads.db` | Failed-item SQLite file. Same path repair rules. Mdl has no failed-download repair command. |
@@ -154,13 +154,13 @@ Entire section is inherited/inactive. Mdl does not provide Tidal download or OAu
 
 ## `[soundcloud]`
 
-Entire section is inherited/inactive. No SoundCloud input path is exposed by mdl.
+Used when resolving or downloading SoundCloud links. When `client_id` or `app_version` are blank or expired, the SoundCloud client automatically scrapes current public web tokens and caches them in memory for the session.
 
-| Key | Type / default | Upstream purpose |
+| Key | Type / default | Effect in mdl |
 | --- | --- | --- |
-| `quality` | Integer; `0` | Upstream stream quality. |
-| `client_id` | String; `""` | Upstream app identifier. |
-| `app_version` | String; `""` | Upstream app version identifier. |
+| `quality` | Integer; `0` | Stream quality selector passed to the SoundCloud session; mdl selects the highest unencrypted full-length transcoding (`aac_160k` / `hq` first, then MP3/MP4) and encodes to 320kbps MP3 via FFmpeg. |
+| `client_id` | String; `""` | Optional SoundCloud web client ID; auto-populated in memory when blank or invalid. |
+| `app_version` | String; `""` | Optional SoundCloud web app version; auto-populated in memory when blank or invalid. |
 
 ## `[youtube]`
 
